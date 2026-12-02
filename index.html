@@ -226,6 +226,21 @@
             </div>
           </div>
 
+          <!-- 후리가나 -->
+          <div class="setGroup">
+            <p class="setGroup__title">후리가나 (한자 읽기)</p>
+            <p class="setGroup__desc">
+              한자 위에 히라가나 읽기를 작게 보여줘요.
+              처음 켤 때 읽기 사전(몇 MB)을 받아오니 조금 기다려야 해요.
+              <strong>읽기는 히라가나로만 보여줘요.</strong>
+            </p>
+            <div class="segment" id="furiSeg">
+              <button class="segBtn" data-furigana="off" type="button">꺼짐</button>
+              <button class="segBtn" data-furigana="on" type="button">켜짐</button>
+            </div>
+            <p class="setGroup__note" id="furiNote"></p>
+          </div>
+
           <!-- 데이터 주고받기 (폰 ↔ PC) -->
           <div class="setGroup">
             <p class="setGroup__title">
@@ -276,6 +291,9 @@
             <!-- 상태(공부 중 / 다 외움)를 번갈아 바꿔요 -->
             <button class="btn" id="btnStatus" type="button"></button>
 
+            <!-- 한자 위에 히라가나 읽기를 보여줘요 (기본은 꺼짐) -->
+            <button class="btn" id="btnFurigana" type="button" aria-pressed="false">후리가나</button>
+
             <!-- 글자 크기: 작게 ↔ 보통 ↔ 크게 로 한 칸씩 움직여요 -->
             <span class="fontBtns">
               <button class="btn btn--icon" id="btnFontDown" type="button" title="글자 작게" aria-label="글자 작게">가−</button>
@@ -292,6 +310,8 @@
           </div>
 
           <p class="lyHint">줄을 탭하면 그 줄의 해석만 보여요</p>
+          <!-- 후리가나 사전을 불러오는 동안 여기에 알려줘요 -->
+          <p class="lyStatus" id="furiStatus"></p>
 
           <!-- 가사: 일본어 한 줄 + 바로 아래 해석 한 줄 (해석은 기본으로 흐리게) -->
           <ol class="lyrics" id="lyLines"></ol>

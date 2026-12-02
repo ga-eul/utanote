@@ -948,3 +948,44 @@ html[data-theme="dark"] .ly-memo { background: #3A3626; }
 html[data-theme="dark"] .lineMemo:hover { background: var(--lemon); }
 html[data-theme="dark"] .lineMemo.has-memo { background: var(--purple); }
 html[data-theme="dark"] .lyrics li.is-focus { background: #3A3626; }
+
+/* ==========================================================================
+   6단계 — 후리가나 (한자 위 히라가나 읽기)
+   ========================================================================== */
+
+/* 루비(ruby) 글자: 한자 위에 작게 올라가는 히라가나 */
+.ly-ja ruby { ruby-position: over; }
+.ly-ja rt {
+  font-family: var(--font-ja);
+  font-size: .45em;      /* 본문의 절반 이하로 작게 */
+  font-weight: 400;
+  color: var(--sub);     /* 읽기는 흐린 색 — 한자가 먼저 눈에 들어오게 */
+  letter-spacing: 0;
+}
+
+/* 후리가나를 켜면 읽기가 올라갈 자리를 줄 사이에 만들어요 */
+.lyrics.has-furigana .ly-ja { line-height: 2.1; }
+
+/* 켜짐/꺼짐이 보이는 버튼 (후리가나 토글) */
+.btn.is-on { background: var(--mint); }
+.btn.is-on:hover { background: var(--mint); }
+
+/* 사전을 불러오는 동안 보여주는 안내 */
+.lyStatus {
+  margin: 0 0 10px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--line);
+  background: var(--purple);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.lyStatus:empty { display: none; }
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .ly-ja rt { color: var(--sub); }
+html[data-theme="dark"] .btn.is-on,
+html[data-theme="dark"] .btn.is-on:hover { background: var(--mint); }
+html[data-theme="dark"] .lyStatus { background: var(--purple); }

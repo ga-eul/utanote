@@ -17,6 +17,12 @@ const FONT_SIZES = ['small', 'medium', 'large'];
 /* 테마에 맞는 폰 상단 바 색 (홈 화면에 추가했을 때 보여요) */
 const THEME_COLORS = { light: '#BFEDE6', dark: '#1A1620' };
 
+/* 후리가나용 라이브러리 (후리가나를 켤 때만 받아와요) */
+const KUROSHIRO_URL = 'https://cdn.jsdelivr.net/npm/kuroshiro@1.2.0/dist/kuroshiro.min.js';
+const ANALYZER_URL = 'https://cdn.jsdelivr.net/npm/kuroshiro-analyzer-kuromoji@1.1.0/dist/kuroshiro-analyzer-kuromoji.min.js';
+/* 읽기 사전 폴더. 이 안의 파일들이 몇 MB라 처음 켤 때 조금 걸려요 */
+const KUROMOJI_DICT = 'https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict/';
+
 /* 데이터가 하나도 없을 때 쓰는 기본 모양 */
 function emptyData() {
   return {
@@ -59,6 +65,13 @@ let memoTarget = null;
 
 /* 단어 선택 막대를 잠시 뒤에 숨기려고 쓰는 타이머 */
 let pickHideTimer = null;
+
+/* ---- 후리가나 ---- */
+let kuroshiroInstance = null;   // 준비된 변환기
+let furiganaReady = false;      // 사전까지 다 준비됐는지
+let furiganaLoading = false;    // 지금 받아오는 중인지
+/* 같은 줄을 다시 변환하지 않게 결과를 기억해 둬요 (원문 → 루비 HTML) */
+const furiganaCache = new Map();
 
 
 /* ==========================================================================
@@ -320,6 +333,8 @@ function openSong(songId, focusIndex) {
     ja.className = 'ly-ja';
     ja.lang = 'ja';
     ja.textContent = line.ja || '';
+    // 원문을 따로 보관해요. 후리가나를 끄면 이걸로 되돌려요
+    ja.dataset.raw = line.ja || '';
 
     // 바로 아래 해석 한 줄 (작고 회색으로, 기본은 흐리게 가려짐)
     const ko = document.createElement('p');
@@ -364,6 +379,9 @@ function openSong(songId, focusIndex) {
   updateStatusButton(song);
 
   showView('lyrics');
+
+  // 후리가나가 켜져 있으면 읽기를 입혀요 (사전은 이미 준비돼 있으면 바로 끝나요)
+  if (data.settings.showFurigana) applyFurigana();
 
   // 찾아온 줄이 있으면 그 줄을 열고 화면 가운데로 옮겨요
   if (Number.isInteger(focusIndex)) focusLine(focusIndex);
@@ -727,6 +745,22 @@ function renderSettingsUI() {
   const at = FONT_SIZES.indexOf(font);
   $('#btnFontDown').disabled = (at <= 0);
   $('#btnFontUp').disabled = (at >= FONT_SIZES.length - 1);
+
+  // 후리가나: 설정 화면의 켜짐/꺼짐과 가사 보기의 버튼을 함께 맞춰요
+  const furiOn = (data.settings.showFurigana === true);
+  document.querySelectorAll('#furiSeg .segBtn').forEach((btn) => {
+    const isThis = (btn.dataset.furigana === (furiOn ? 'on' : 'off'));
+    btn.classList.toggle('is-on', isThis);
+    btn.setAttribute('aria-pressed', String(isThis));
+  });
+
+  const furiBtn = $('#btnFurigana');
+  furiBtn.classList.toggle('is-on', furiOn);
+  furiBtn.setAttribute('aria-pressed', String(furiOn));
+
+  $('#furiNote').textContent = furiOn
+    ? '켜져 있어요 · 가사 보기에서 한자 위에 읽기가 보여요'
+    : '';
 }
 
 /* 설정 한 가지를 바꾸고 바로 저장해요. 저장이 안 되면 되돌려요 */
@@ -1403,7 +1437,157 @@ function refreshLineMemo(index, text) {
 
 
 /* ==========================================================================
-   14. 이벤트 연결 — 앱 시작
+   14. 후리가나 — 한자 위에 히라가나 읽기
+   사전이 무거워서 '켤 때 처음으로' 받아와요 (지연 로딩).
+   읽기는 히라가나로만 보여줘요. 한글 발음 표기는 쓰지 않아요.
+   ========================================================================== */
+
+/* 사전을 불러오는 동안 가사 화면에 알려줘요 */
+function setFuriganaStatus(text) {
+  $('#furiStatus').textContent = text || '';
+}
+
+/* 바깥 스크립트 하나를 불러와요 */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('불러오지 못했어요: ' + src));
+    document.head.append(script);
+  });
+}
+
+/* 변환기를 준비해요. 이미 준비됐으면 바로 true를 돌려줘요 */
+async function initFurigana() {
+  if (furiganaReady) return true;
+  if (furiganaLoading) return false;   // 이미 받아오는 중이면 기다려요
+
+  furiganaLoading = true;
+  setFuriganaStatus('읽기 사전을 준비하고 있어요… 처음 한 번만 기다리면 돼요');
+
+  try {
+    // 라이브러리 두 개를 차례로 받아와요
+    if (!window.Kuroshiro) await loadScript(KUROSHIRO_URL);
+    if (!window.KuromojiAnalyzer) await loadScript(ANALYZER_URL);
+
+    // 묶음 방식에 따라 default 안에 들어 있을 수 있어요
+    const Kuroshiro = window.Kuroshiro.default || window.Kuroshiro;
+    const KuromojiAnalyzer = window.KuromojiAnalyzer.default || window.KuromojiAnalyzer;
+
+    const instance = new Kuroshiro();
+    await instance.init(new KuromojiAnalyzer({ dictPath: KUROMOJI_DICT }));
+
+    kuroshiroInstance = instance;
+    furiganaReady = true;
+    setFuriganaStatus('');
+    return true;
+
+  } catch (err) {
+    console.error('후리가나를 준비하지 못했어요:', err);
+
+    // 실패하면 조용히 꺼진 상태로 되돌려요
+    kuroshiroInstance = null;
+    furiganaReady = false;
+    setFuriganaStatus('');
+    data.settings.showFurigana = false;
+    saveData();
+    applySettings();
+
+    showModal('읽기 사전을 불러오지 못했어요.\n인터넷 연결을 확인하고 다시 켜 주세요.');
+    return false;
+
+  } finally {
+    furiganaLoading = false;
+  }
+}
+
+/* 변환 결과에서 ruby 관련 태그만 남겨요.
+   가사는 내가 붙여넣은 글이지만, 불러온 백업 파일에 이상한 태그가 섞여 있어도
+   그대로 화면에 심지 않도록 걸러요.                                        */
+const RUBY_TAGS = new Set(['RUBY', 'RT', 'RB', 'RP']);
+
+function sanitizeRuby(html) {
+  const doc = new DOMParser().parseFromString('<div id="r">' + html + '</div>', 'text/html');
+  const root = doc.getElementById('r');
+
+  Array.from(root.querySelectorAll('*')).forEach((el) => {
+    if (!RUBY_TAGS.has(el.tagName)) {
+      // 허락하지 않은 태그는 글자만 남겨요
+      el.replaceWith(doc.createTextNode(el.textContent || ''));
+      return;
+    }
+    // 속성은 모두 떼요
+    Array.from(el.attributes).forEach((attr) => el.removeAttribute(attr.name));
+  });
+
+  return root.innerHTML;
+}
+
+/* 지금 열린 가사에 후리가나를 입혀요 */
+async function applyFurigana() {
+  if (!data.settings.showFurigana) return;
+
+  const ready = await initFurigana();
+  if (!ready) return;
+
+  const lines = Array.from(document.querySelectorAll('#lyLines .ly-ja'));
+
+  for (const el of lines) {
+    const raw = el.dataset.raw;
+    if (!raw) continue;
+
+    try {
+      let html = furiganaCache.get(raw);
+      if (html === undefined) {
+        html = await kuroshiroInstance.convert(raw, { mode: 'furigana', to: 'hiragana' });
+        furiganaCache.set(raw, html);
+      }
+      el.innerHTML = sanitizeRuby(html);
+    } catch (err) {
+      // 한 줄이 실패해도 나머지는 계속해요 (그 줄은 원문 그대로 둬요)
+      console.warn('이 줄은 읽기를 못 붙였어요:', raw, err);
+    }
+  }
+
+  $('#lyLines').classList.add('has-furigana');
+}
+
+/* 후리가나를 걷어내고 원문으로 되돌려요 */
+function removeFurigana() {
+  document.querySelectorAll('#lyLines .ly-ja').forEach((el) => {
+    if (el.dataset.raw) el.textContent = el.dataset.raw;
+  });
+  $('#lyLines').classList.remove('has-furigana');
+}
+
+/* 켜기/끄기 */
+function setFurigana(on) {
+  const want = (on === true);
+  if (data.settings.showFurigana === want) return;
+
+  const before = data.settings.showFurigana;
+  data.settings.showFurigana = want;
+
+  if (!saveData()) {
+    data.settings.showFurigana = before;
+    return;
+  }
+
+  applySettings();
+
+  if (want) {
+    applyFurigana();      // 사전을 받아오는 동안 화면은 그대로 쓸 수 있어요
+  } else {
+    removeFurigana();
+    setFuriganaStatus('');
+  }
+}
+
+
+/* ==========================================================================
+   15. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
@@ -1463,6 +1647,10 @@ function init() {
   $('#btnDelete').addEventListener('click', () => requestDelete(currentSongId));
   $('#btnFontDown').addEventListener('click', () => stepFontSize(-1));
   $('#btnFontUp').addEventListener('click', () => stepFontSize(1));
+  // 후리가나 켜기/끄기 (지금 상태의 반대로)
+  $('#btnFurigana').addEventListener('click', () => {
+    setFurigana(!data.settings.showFurigana);
+  });
 
   // ---- 설정 화면: 테마 / 글자 크기 ----
   $('#themeSeg').addEventListener('click', (event) => {
@@ -1472,6 +1660,10 @@ function init() {
   $('#fontSeg').addEventListener('click', (event) => {
     const btn = event.target.closest('.segBtn');
     if (btn) setFontSize(btn.dataset.font);
+  });
+  $('#furiSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) setFurigana(btn.dataset.furigana === 'on');
   });
 
   // ---- 단어 저장: 가사에서 글자를 고르면 막대가 떠요 ----

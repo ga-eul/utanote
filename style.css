@@ -743,3 +743,11 @@ html[data-theme="dark"] .modalBack { background: rgba(10, 7, 12, .66); }
 
 /* 고를 것이 셋일 때 팝업 버튼이 좁은 화면에서 넘치지 않게 */
 .modal__actions { flex-wrap: wrap; }
+
+/* ==========================================================================
+   버그 수정 — hidden 속성이 언제나 이기게 해요
+   HTML의 hidden은 브라우저 기본 스타일(display:none)로 작동하는데,
+   내가 쓴 CSS(예: .modalBack의 display:flex)가 그보다 우선이라
+   팝업이 안 숨겨지는 문제가 있었어요. !important로 못박아 둬요.
+   ========================================================================== */
+[hidden] { display: none !important; }

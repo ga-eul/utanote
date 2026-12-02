@@ -751,3 +751,200 @@ html[data-theme="dark"] .modalBack { background: rgba(10, 7, 12, .66); }
    팝업이 안 숨겨지는 문제가 있었어요. !important로 못박아 둬요.
    ========================================================================== */
 [hidden] { display: none !important; }
+
+/* ==========================================================================
+   5단계 — 단어장 · 단어 저장 · 줄 메모
+   ========================================================================== */
+
+/* ---------- 단어 선택 막대 (화면 아래 떠 있어요) ---------- */
+.pickBar {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;                 /* 폰 하단 탭 바 위에 떠요 */
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 12px;
+  background: var(--lemon);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+/* 고른 단어를 보여주는 칸 */
+.pickBar__word {
+  font-family: var(--font-ja);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--ink);
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 단어장: 위쪽 도구 ---------- */
+.wordBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+}
+.field--inline { flex: 1; min-width: 140px; }
+
+/* 곡 고르는 칸 */
+.input--select {
+  font-family: var(--font-body);
+  cursor: pointer;
+  padding: 9px 10px;
+}
+
+/* ---------- 단어 카드 ---------- */
+.wordList { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+
+.wordCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--panel, #FFFFFF);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 var(--shadowc, rgba(184, 80, 110, .22));
+}
+.wordCard__main { flex: 1; min-width: 0; cursor: pointer; }
+
+/* 단어는 일본어 글꼴로 크게 */
+.wordCard__word {
+  margin: 0;
+  font-family: var(--font-ja);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+/* 읽기는 히라가나 */
+.wordCard__reading {
+  margin: 2px 0 0;
+  font-family: var(--font-ja);
+  font-size: .85rem;
+  color: var(--sub);
+}
+/* 뜻 */
+.wordCard__meaning {
+  margin: 6px 0 0;
+  font-size: .95rem;
+  color: var(--ink);
+}
+/* 나온 곡 */
+.wordCard__song {
+  margin: 4px 0 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .8;
+}
+
+/* 뜻 가리기 모드: 뜻만 흐려져요 (복습용) */
+.wordList.is-hiding .wordCard__meaning {
+  filter: blur(4.5px);
+  user-select: none;
+}
+/* 가린 상태에서도 카드를 누르면 그 줄로 가요 */
+.wordList.is-hiding .wordCard.is-shown .wordCard__meaning {
+  filter: none;
+  user-select: text;
+}
+
+/* 단어 지우기 버튼 */
+.wordCard__del {
+  flex-shrink: 0;
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  padding: 4px;
+  cursor: pointer;
+  line-height: 0;
+}
+.wordCard__del:hover { border-color: var(--line); background: var(--pink); }
+.wordCard__del img.px { width: 22px; height: 22px; margin: 0; }
+
+/* ---------- 줄 메모 ---------- */
+
+/* 줄 오른쪽의 작은 메모 버튼 */
+.lineMemo {
+  flex-shrink: 0;
+  align-self: flex-start;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  cursor: pointer;
+  opacity: .45;
+}
+.lineMemo:hover { opacity: 1; border-color: var(--line); background: var(--lemon); }
+/* 메모가 있는 줄은 버튼을 또렷하게 */
+.lineMemo.has-memo { opacity: 1; background: var(--purple); border-color: var(--line); }
+
+/* 가사 줄 안에서 글과 메모 버튼을 좌우로 */
+.lyrics li { display: flex; align-items: flex-start; gap: 8px; }
+.lyLine { flex: 1; min-width: 0; }
+
+/* 적어둔 메모 */
+.ly-memo {
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  font-family: var(--font-body);
+  font-size: .85rem;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--lemon);
+  border-left: 3px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  white-space: pre-line;
+}
+
+/* 단어장에서 눌러 찾아온 줄을 잠깐 강조해요 */
+.lyrics li.is-focus {
+  background: var(--lemon);
+  box-shadow: 0 0 0 3px var(--line);
+}
+
+/* 입력 창 안의 '어디서 가져온 단어인지' 안내 */
+.modal__from {
+  margin: 0 0 14px;
+  font-size: .85rem;
+  line-height: 1.6;
+  color: var(--sub);
+  text-align: left;
+}
+.modal__from.ja { font-family: var(--font-ja); color: var(--ink); }
+
+/* 단어·메모 창은 입력칸이 있어서 조금 넓게 */
+#wordBack .window--modal,
+#memoBack .window--modal { max-width: 420px; }
+#wordBack .modal__actions,
+#memoBack .modal__actions { justify-content: flex-start; }
+
+/* ---------- PC ---------- */
+@media (min-width: 768px) {
+  .pickBar { bottom: 24px; }
+  .wordList { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+}
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .pickBar { background: var(--lemon); }
+html[data-theme="dark"] .wordCard { background: var(--panel); box-shadow: 3px 3px 0 var(--shadowc); }
+html[data-theme="dark"] .wordCard__del:hover { background: var(--pink); }
+html[data-theme="dark"] .wordBar { border-bottom-color: var(--rule); }
+html[data-theme="dark"] .ly-memo { background: #3A3626; }
+html[data-theme="dark"] .lineMemo:hover { background: var(--lemon); }
+html[data-theme="dark"] .lineMemo.has-memo { background: var(--purple); }
+html[data-theme="dark"] .lyrics li.is-focus { background: #3A3626; }

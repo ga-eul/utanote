@@ -45,6 +45,21 @@ let modalOnOk = null;
 /* 고를 것이 셋일 때 가운데 버튼을 눌렀을 때 할 일 */
 let modalOnAlt = null;
 
+/* 단어장에서 고른 곡 ('all'이면 전체) */
+let wordFilterSongId = 'all';
+
+/* 단어장 '뜻 가리기' 모드가 켜져 있는지 */
+let meaningHidden = false;
+
+/* 가사에서 방금 선택한 단어 { word, songId, lineIndex } */
+let pendingWord = null;
+
+/* 메모를 쓰고 있는 줄 { songId, lineIndex } */
+let memoTarget = null;
+
+/* 단어 선택 막대를 잠시 뒤에 숨기려고 쓰는 타이머 */
+let pickHideTimer = null;
+
 
 /* ==========================================================================
    1. 저장소 다루기
@@ -136,6 +151,9 @@ function showView(name) {
   document.querySelectorAll('.view').forEach((view) => {
     view.classList.toggle('is-active', view.id === 'view-' + name);
   });
+
+  // 가사 보기를 떠나면 단어 선택 막대도 치워요
+  if (name !== 'lyrics') hidePickBar();
 
   // 메뉴에서 지금 화면을 강조해요 (가사 보기는 곡 목록 쪽을 켜둬요)
   const navTarget = (name === 'lyrics') ? 'songs' : name;
@@ -251,7 +269,11 @@ function renderSongList() {
     const artist = document.createElement('p');
     artist.className = 'songCard__artist';
     const lineCount = Array.isArray(song.lines) ? song.lines.length : 0;
-    artist.textContent = (song.artist || '가수 미입력') + ' · ' + lineCount + '줄';
+    // 이 곡에 저장한 단어 수도 함께 보여줘요
+    const wordCount = data.words.filter((word) => word.songId === song.id).length;
+    let info = (song.artist || '가수 미입력') + ' · ' + lineCount + '줄';
+    if (wordCount > 0) info += ' · 단어 ' + wordCount + '개';
+    artist.textContent = info;
 
     const badge = document.createElement('span');
     badge.className = 'badge';
@@ -269,7 +291,9 @@ function renderSongList() {
    6. 화면 3 — 가사 보기
    ========================================================================== */
 
-function openSong(songId) {
+/* focusIndex를 넘기면 그 줄로 스르륵 내려가서 잠깐 강조해요
+   (단어장에서 단어를 눌러 찾아올 때 씁니다)                               */
+function openSong(songId, focusIndex) {
   const song = findSong(songId);
   if (!song) {
     showModal('그 곡을 찾을 수 없어요.');
@@ -283,8 +307,13 @@ function openSong(songId) {
   const box = $('#lyLines');
   box.innerHTML = '';
 
-  (song.lines || []).forEach((line) => {
+  (song.lines || []).forEach((line, index) => {
     const li = document.createElement('li');
+    li.dataset.index = String(index);   // 몇 번째 줄인지 기억해 둬요
+
+    // 글(일본어·해석·메모)과 메모 버튼을 좌우로 나눠요
+    const wrap = document.createElement('div');
+    wrap.className = 'lyLine';
 
     // 일본어 한 줄 (크고 진하게)
     const ja = document.createElement('p');
@@ -298,10 +327,26 @@ function openSong(songId) {
     ko.lang = 'ko';
     ko.textContent = line.ko || '—';
 
+    wrap.append(ja, ko);
+
+    // 적어둔 문법 메모가 있으면 해석 아래에 보여줘요
+    if (line.memo) {
+      const memo = document.createElement('p');
+      memo.className = 'ly-memo';
+      memo.textContent = line.memo;
+      wrap.append(memo);
+    }
+
+    // 줄 오른쪽의 작은 메모 버튼
+    const memoBtn = document.createElement('button');
+    memoBtn.type = 'button';
+    memoBtn.className = 'lineMemo' + (line.memo ? ' has-memo' : '');
+    memoBtn.textContent = '메모';
+    memoBtn.title = line.memo ? '메모 고치기' : '메모 쓰기';
+
     if (line.ko) {
       // 해석이 있는 줄만 탭해서 열 수 있어요
       li.tabIndex = 0;
-      li.setAttribute('role', 'button');
       li.setAttribute('aria-label', '해석 보기');
     } else {
       // 해석이 없으면 가릴 것도 없으니 그냥 보여줘요
@@ -309,7 +354,7 @@ function openSong(songId) {
       li.classList.add('is-revealed');
     }
 
-    li.append(ja, ko);
+    li.append(wrap, memoBtn);
     box.append(li);
   });
 
@@ -319,6 +364,21 @@ function openSong(songId) {
   updateStatusButton(song);
 
   showView('lyrics');
+
+  // 찾아온 줄이 있으면 그 줄을 열고 화면 가운데로 옮겨요
+  if (Number.isInteger(focusIndex)) focusLine(focusIndex);
+}
+
+/* 그 줄을 열고, 화면 가운데로 옮기고, 잠깐 강조해요 */
+function focusLine(index) {
+  const li = document.querySelector('#lyLines li[data-index="' + index + '"]');
+  if (!li) return;
+
+  li.classList.add('is-revealed', 'is-focus');
+  li.scrollIntoView({ block: 'center', behavior: 'smooth' });
+
+  // 강조는 2초만 (계속 켜두면 눈에 거슬려요)
+  setTimeout(() => li.classList.remove('is-focus'), 2000);
 }
 
 /* 한 줄의 해석을 열거나 닫아요 */
@@ -567,29 +627,44 @@ function requestDelete(songId) {
   const song = findSong(songId);
   if (!song) return;
 
-  // 그 곡에 저장한 단어가 있으면 같이 지운다고 알려줘요 (단어장은 5단계)
+  const title = song.title || '제목 없음';
   const wordCount = data.words.filter((word) => word.songId === songId).length;
 
-  let message = '「' + (song.title || '제목 없음') + '」을 지울까요?\n되돌릴 수 없어요.';
-  if (wordCount > 0) {
-    message += '\n저장한 단어 ' + wordCount + '개도 함께 지워요.';
+  // 저장한 단어가 없으면 그냥 물어보면 돼요
+  if (wordCount === 0) {
+    showModal(`「${title}」을 지울까요?\n되돌릴 수 없어요.`, {
+      title: 'CONFIRM',
+      okText: '지우기',
+      cancelText: '그대로 두기',
+      onOk: () => deleteSong(songId, true)
+    });
+    return;
   }
 
-  showModal(message, {
-    title: 'CONFIRM',
-    okText: '지우기',
-    cancelText: '그대로 두기',
-    onOk: () => deleteSong(songId)
-  });
+  // 단어가 있으면 그 단어도 지울지 고르게 해요
+  showModal(
+    `「${title}」을 지울까요?\n이 곡에 저장한 단어가 ${wordCount}개 있어요.`,
+    {
+      title: 'CONFIRM',
+      okText: '단어도 함께 지우기',
+      altText: '곡만 지우기',
+      cancelText: '취소',
+      onOk: () => deleteSong(songId, true),
+      onAlt: () => deleteSong(songId, false)
+    }
+  );
 }
 
-function deleteSong(songId) {
+/* withWords가 true면 그 곡의 단어도 같이 지워요 */
+function deleteSong(songId, withWords) {
   // 저장 실패에 대비해 지우기 전 목록을 들고 있어요
   const backupSongs = data.songs;
   const backupWords = data.words;
 
   data.songs = data.songs.filter((song) => song.id !== songId);
-  data.words = data.words.filter((word) => word.songId !== songId);
+  if (withWords) {
+    data.words = data.words.filter((word) => word.songId !== songId);
+  }
 
   if (!saveData()) {
     data.songs = backupSongs;
@@ -602,6 +677,8 @@ function deleteSong(songId) {
   if (currentSongId === songId) currentSongId = null;
 
   renderSongList();
+  refreshWordSongFilter();
+  renderWordList();
   showView('songs');
 }
 
@@ -929,13 +1006,404 @@ function importData(incoming, mode) {
   resetEditor();
   applySettings();
   renderSongList();
+  refreshWordSongFilter();
+  renderWordList();
   setDataNote(note);
   showModal(note, { title: 'DONE' });
 }
 
 
 /* ==========================================================================
-   11. 이벤트 연결 — 앱 시작
+   11. 단어 저장 — 가사에서 단어를 선택하면 막대가 떠요
+   ========================================================================== */
+
+/* 선택된 글자를 살펴보고, 일본어 가사 안에서 고른 것이면 막대를 띄워요 */
+function handleSelection() {
+  // 가사 보기 화면이 아니면 신경 쓰지 않아요
+  if (!$('#view-lyrics').classList.contains('is-active')) {
+    schedulePickHide();
+    return;
+  }
+
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) {
+    schedulePickHide();
+    return;
+  }
+
+  const text = sel.toString().trim();
+  // 한 단어 정도만 받아요 (줄 전체를 긁었을 때는 막대를 띄우지 않아요)
+  if (!text || text.length > 30) {
+    schedulePickHide();
+    return;
+  }
+
+  // 선택이 '일본어 줄' 안에서 일어났는지 확인해요
+  const node = sel.anchorNode;
+  const el = (node && node.nodeType === 3) ? node.parentElement : node;
+  const jaLine = (el && el.closest) ? el.closest('.ly-ja') : null;
+  if (!jaLine) {
+    schedulePickHide();
+    return;
+  }
+
+  const li = jaLine.closest('li');
+  pendingWord = {
+    word: text,
+    songId: currentSongId,
+    lineIndex: Number(li && li.dataset.index) || 0
+  };
+
+  clearTimeout(pickHideTimer);
+  $('#pickWord').textContent = text;
+  $('#pickBar').hidden = false;
+}
+
+/* 막대를 바로 숨기지 않고 잠깐 기다려요.
+   버튼을 누르면 선택이 풀리는데, 그때 막대가 먼저 사라지면 누를 수 없어서요 */
+function schedulePickHide() {
+  clearTimeout(pickHideTimer);
+  pickHideTimer = setTimeout(hidePickBar, 220);
+}
+
+function hidePickBar() {
+  clearTimeout(pickHideTimer);
+  $('#pickBar').hidden = true;
+}
+
+/* 선택 표시를 지워요 */
+function clearSelection() {
+  const sel = window.getSelection();
+  if (sel && sel.removeAllRanges) sel.removeAllRanges();
+}
+
+/* ---------- 단어 저장 창 ---------- */
+
+function openWordForm() {
+  if (!pendingWord) return;
+
+  $('#wWord').value = pendingWord.word;
+  $('#wReading').value = '';
+  $('#wMeaning').value = '';
+
+  // 어느 곡 몇 번째 줄에서 가져온 단어인지 적어둬요
+  const song = findSong(pendingWord.songId);
+  $('#wFrom').textContent = song
+    ? `「${song.title || '제목 없음'}」 ${pendingWord.lineIndex + 1}번째 줄`
+    : '';
+
+  $('#wordBack').hidden = false;
+  // 단어는 이미 채워져 있으니 '읽기'부터 적게 해요
+  $('#wReading').focus();
+}
+
+function closeWordForm() {
+  $('#wordBack').hidden = true;
+}
+
+function handleWordSubmit(event) {
+  event.preventDefault();
+  if (!pendingWord) return;
+
+  const word = $('#wWord').value.trim();
+  if (!word) {
+    showModal('단어를 적어주세요.');
+    return;
+  }
+
+  const entry = {
+    id: makeId('word'),
+    word: word,
+    reading: $('#wReading').value.trim(),   // 히라가나 읽기
+    meaning: $('#wMeaning').value.trim(),
+    songId: pendingWord.songId,
+    lineIndex: pendingWord.lineIndex,
+    createdAt: nowStamp()
+  };
+
+  data.words.push(entry);
+
+  if (!saveData()) {
+    data.words.pop();
+    return;
+  }
+
+  closeWordForm();
+  hidePickBar();
+  clearSelection();
+  pendingWord = null;
+
+  // 단어 수가 바뀌었으니 목록들을 새로 그려요
+  refreshWordSongFilter();
+  renderWordList();
+  renderSongList();
+}
+
+
+/* ==========================================================================
+   12. 단어장 화면
+   ========================================================================== */
+
+/* 곡 고르는 칸을 다시 채워요 (단어가 있는 곡만 보여줘요) */
+function refreshWordSongFilter() {
+  const select = $('#wordSongFilter');
+  const before = select.value;
+
+  select.innerHTML = '';
+
+  const allOption = document.createElement('option');
+  allOption.value = 'all';
+  allOption.textContent = '전체';
+  select.append(allOption);
+
+  const songIdsWithWords = new Set(data.words.map((word) => word.songId));
+  data.songs.forEach((song) => {
+    if (!songIdsWithWords.has(song.id)) return;
+    const option = document.createElement('option');
+    option.value = song.id;
+    option.textContent = song.title || '제목 없음';
+    select.append(option);
+  });
+
+  // 고르고 있던 곡이 아직 있으면 그대로 둬요
+  const stillThere = Array.from(select.options).some((o) => o.value === before);
+  select.value = stillThere ? before : 'all';
+  wordFilterSongId = select.value;
+}
+
+function renderWordList() {
+  const list = $('#wordList');
+  const empty = $('#wordsEmpty');
+  const tools = $('#wordTools');
+  const count = $('#wordCount');
+
+  list.innerHTML = '';
+
+  // 단어가 하나도 없으면 안내 화면만 보여줘요
+  if (data.words.length === 0) {
+    empty.hidden = false;
+    list.hidden = true;
+    tools.hidden = true;
+    count.textContent = '';
+    return;
+  }
+
+  empty.hidden = true;
+  list.hidden = false;
+  tools.hidden = false;
+
+  const shown = (wordFilterSongId === 'all')
+    ? data.words.slice()
+    : data.words.filter((word) => word.songId === wordFilterSongId);
+
+  count.textContent = (wordFilterSongId === 'all')
+    ? data.words.length + '개'
+    : shown.length + ' / ' + data.words.length + '개';
+
+  // 뜻 가리기 모드
+  list.classList.toggle('is-hiding', meaningHidden);
+
+  // 최근에 저장한 단어가 위로
+  shown.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  shown.forEach((word) => {
+    const li = document.createElement('li');
+
+    const card = document.createElement('div');
+    card.className = 'wordCard';
+    card.dataset.wordId = word.id;
+
+    // 누르면 그 단어가 나온 가사 줄로 가요
+    const main = document.createElement('div');
+    main.className = 'wordCard__main';
+
+    const wordText = document.createElement('p');
+    wordText.className = 'wordCard__word';
+    wordText.lang = 'ja';
+    wordText.textContent = word.word;
+    main.append(wordText);
+
+    // 읽기(히라가나)는 적어둔 경우에만
+    if (word.reading) {
+      const reading = document.createElement('p');
+      reading.className = 'wordCard__reading';
+      reading.lang = 'ja';
+      reading.textContent = word.reading;
+      main.append(reading);
+    }
+
+    const meaning = document.createElement('p');
+    meaning.className = 'wordCard__meaning';
+    meaning.textContent = word.meaning || '(뜻을 안 적었어요)';
+    main.append(meaning);
+
+    // 나온 곡. 곡이 지워졌으면 그렇게 알려줘요
+    const song = findSong(word.songId);
+    const from = document.createElement('p');
+    from.className = 'wordCard__song';
+    from.textContent = song
+      ? `${song.title || '제목 없음'} · ${word.lineIndex + 1}번째 줄`
+      : '(지운 곡)';
+    main.append(from);
+
+    // 지우기 버튼 (휴지통)
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'wordCard__del';
+    del.dataset.delWordId = word.id;
+    del.title = '단어 지우기';
+    del.setAttribute('aria-label', '단어 지우기');
+
+    const delIcon = document.createElement('img');
+    delIcon.className = 'px';
+    delIcon.src = 'assets/icon-trash@2x.png';
+    delIcon.width = 64;
+    delIcon.height = 64;
+    delIcon.alt = '';
+    del.append(delIcon);
+
+    card.append(main, del);
+    li.append(card);
+    list.append(li);
+  });
+}
+
+/* 뜻 가리기 켜기/끄기 */
+function toggleMeaningHidden() {
+  meaningHidden = !meaningHidden;
+  const btn = $('#btnHideMeaning');
+  btn.textContent = meaningHidden ? '뜻 보이기' : '뜻 가리기';
+  btn.setAttribute('aria-pressed', String(meaningHidden));
+  renderWordList();
+}
+
+/* 단어 카드를 눌렀을 때 */
+function handleWordCardClick(card) {
+  const word = data.words.find((w) => w.id === card.dataset.wordId);
+  if (!word) return;
+
+  // 뜻 가리기 모드에서 아직 안 본 카드면, 먼저 뜻만 보여줘요 (복습 흐름)
+  if (meaningHidden && !card.classList.contains('is-shown')) {
+    card.classList.add('is-shown');
+    return;
+  }
+
+  // 그 단어가 나온 가사 줄로 가요
+  const song = findSong(word.songId);
+  if (!song) {
+    showModal('그 단어가 나온 곡이 지워졌어요.');
+    return;
+  }
+  openSong(song.id, word.lineIndex);
+}
+
+/* 단어 지우기 */
+function requestDeleteWord(wordId) {
+  const word = data.words.find((w) => w.id === wordId);
+  if (!word) return;
+
+  showModal(`「${word.word}」을 단어장에서 지울까요?`, {
+    title: 'CONFIRM',
+    okText: '지우기',
+    cancelText: '그대로 두기',
+    onOk: () => deleteWord(wordId)
+  });
+}
+
+function deleteWord(wordId) {
+  const backup = data.words;
+  data.words = data.words.filter((word) => word.id !== wordId);
+
+  if (!saveData()) {
+    data.words = backup;
+    return;
+  }
+
+  refreshWordSongFilter();
+  renderWordList();
+  renderSongList();
+}
+
+
+/* ==========================================================================
+   13. 줄 메모 — 줄마다 문법 메모를 짧게 남겨요
+   ========================================================================== */
+
+function openMemo(index) {
+  const song = findSong(currentSongId);
+  if (!song) return;
+
+  const line = (song.lines || [])[index];
+  if (!line) return;
+
+  memoTarget = { songId: song.id, lineIndex: index };
+  $('#memoLine').textContent = line.ja || '';
+  $('#mText').value = line.memo || '';
+  $('#memoBack').hidden = false;
+  $('#mText').focus();
+}
+
+function closeMemo() {
+  $('#memoBack').hidden = true;
+  memoTarget = null;
+}
+
+/* 메모를 저장해요. text가 빈 문자열이면 메모를 지우는 것과 같아요 */
+function saveMemo(text) {
+  if (!memoTarget) return;
+
+  const song = findSong(memoTarget.songId);
+  const line = song && (song.lines || [])[memoTarget.lineIndex];
+  if (!line) {
+    closeMemo();
+    return;
+  }
+
+  const index = memoTarget.lineIndex;
+  const before = line.memo;
+
+  line.memo = text;
+  song.updatedAt = nowStamp();
+
+  if (!saveData()) {
+    line.memo = before;
+    return;
+  }
+
+  closeMemo();
+  // 그 줄만 다시 그려요 (해석을 열어둔 상태를 지키려고 전체는 안 그려요)
+  refreshLineMemo(index, text);
+}
+
+/* 한 줄의 메모 표시와 버튼 모양만 갱신해요 */
+function refreshLineMemo(index, text) {
+  const li = document.querySelector('#lyLines li[data-index="' + index + '"]');
+  if (!li) return;
+
+  const wrap = li.querySelector('.lyLine');
+  let memoEl = wrap.querySelector('.ly-memo');
+
+  if (text) {
+    if (!memoEl) {
+      memoEl = document.createElement('p');
+      memoEl.className = 'ly-memo';
+      wrap.append(memoEl);
+    }
+    memoEl.textContent = text;
+  } else if (memoEl) {
+    memoEl.remove();
+  }
+
+  const btn = li.querySelector('.lineMemo');
+  if (btn) {
+    btn.classList.toggle('has-memo', !!text);
+    btn.title = text ? '메모 고치기' : '메모 쓰기';
+  }
+}
+
+
+/* ==========================================================================
+   14. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
@@ -947,6 +1415,11 @@ function init() {
     btn.addEventListener('click', () => {
       // 메뉴로 '곡 추가'에 들어오면 늘 빈 칸에서 시작해요
       if (btn.dataset.go === 'editor') resetEditor();
+      // 단어장에 들어올 때마다 최신 상태로 다시 그려요
+      if (btn.dataset.go === 'words') {
+        refreshWordSongFilter();
+        renderWordList();
+      }
       showView(btn.dataset.go);
     });
   });
@@ -960,6 +1433,18 @@ function init() {
 
   // ---- 가사 보기: 줄을 탭하면 그 줄의 해석만 보여요 ----
   $('#lyLines').addEventListener('click', (event) => {
+    // 메모 버튼을 눌렀으면 메모 창을 열고, 해석은 건드리지 않아요
+    const memoBtn = event.target.closest('.lineMemo');
+    if (memoBtn) {
+      const li = memoBtn.closest('li');
+      if (li) openMemo(Number(li.dataset.index));
+      return;
+    }
+
+    // 단어를 드래그해서 고르는 중이면 해석을 열지 않아요
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+
     toggleLine(event.target.closest('li'));
   });
   // 키보드(Enter/Space)로도 열 수 있게
@@ -989,6 +1474,53 @@ function init() {
     if (btn) setFontSize(btn.dataset.font);
   });
 
+  // ---- 단어 저장: 가사에서 글자를 고르면 막대가 떠요 ----
+  document.addEventListener('selectionchange', handleSelection);
+
+  // PC에서 막대를 누를 때 선택이 풀리지 않게 막아요 (클릭은 그대로 됩니다)
+  $('#pickBar').addEventListener('mousedown', (event) => event.preventDefault());
+
+  $('#btnSaveWord').addEventListener('click', openWordForm);
+  $('#btnPickClose').addEventListener('click', () => {
+    hidePickBar();
+    clearSelection();
+    pendingWord = null;
+  });
+
+  $('#wordForm').addEventListener('submit', handleWordSubmit);
+  $('#wCancel').addEventListener('click', closeWordForm);
+  $('#wordBack').addEventListener('click', (event) => {
+    if (event.target === $('#wordBack')) closeWordForm();
+  });
+
+  // ---- 단어장 화면 ----
+  $('#wordSongFilter').addEventListener('change', (event) => {
+    wordFilterSongId = event.target.value;
+    renderWordList();
+  });
+  $('#btnHideMeaning').addEventListener('click', toggleMeaningHidden);
+  $('#wordList').addEventListener('click', (event) => {
+    // 휴지통을 눌렀으면 지우기, 카드를 눌렀으면 그 줄로 이동
+    const del = event.target.closest('.wordCard__del');
+    if (del) {
+      requestDeleteWord(del.dataset.delWordId);
+      return;
+    }
+    const card = event.target.closest('.wordCard');
+    if (card) handleWordCardClick(card);
+  });
+
+  // ---- 줄 메모 ----
+  $('#memoForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    saveMemo($('#mText').value.trim());
+  });
+  $('#mClear').addEventListener('click', () => saveMemo(''));
+  $('#mCancel').addEventListener('click', closeMemo);
+  $('#memoBack').addEventListener('click', (event) => {
+    if (event.target === $('#memoBack')) closeMemo();
+  });
+
   // ---- 내보내기 · 불러오기 ----
   $('#btnExport').addEventListener('click', exportData);
   // 숨겨둔 파일 칸을 버튼으로 눌러줘요
@@ -1009,12 +1541,19 @@ function init() {
     if (event.target === $('#modalBack')) hideModal();   // 바깥을 누르면 취소와 같아요
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !$('#modalBack').hidden) hideModal();
+    if (event.key !== 'Escape') return;
+    // 열려 있는 창을 하나 닫아요
+    if (!$('#modalBack').hidden) hideModal();
+    else if (!$('#wordBack').hidden) closeWordForm();
+    else if (!$('#memoBack').hidden) closeMemo();
+    else if (!$('#pickBar').hidden) hidePickBar();
   });
 
   // 첫 화면 그리기 (저장된 테마·글자 크기를 먼저 입혀요)
   applySettings();
   renderSongList();
+  refreshWordSongFilter();
+  renderWordList();
   resetEditor();
   showView('songs');
 }

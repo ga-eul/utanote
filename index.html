@@ -57,6 +57,10 @@
       <img class="px" src="assets/icon-add@2x.png" width="64" height="64" alt="" />
       <span>곡 추가</span>
     </button>
+    <button class="navItem" data-go="words" type="button">
+      <img class="px" src="assets/icon-words@2x.png" width="64" height="64" alt="" />
+      <span>단어장</span>
+    </button>
     <button class="navItem" data-go="settings" type="button">
       <img class="px" src="assets/icon-settings@2x.png" width="64" height="64" alt="" />
       <span>설정</span>
@@ -148,7 +152,41 @@
       </div>
     </section>
 
-    <!-- ───── 화면 4: 설정 (SETTINGS.EXE) ───── -->
+    <!-- ───── 화면 4: 단어장 (WORDS.TXT) ───── -->
+    <section class="view" id="view-words">
+      <div class="window">
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="titlebar__name">WORDS.TXT</span>
+          <span class="titlebar__count" id="wordCount"></span>
+        </header>
+
+        <div class="window__body">
+          <!-- 전체/곡별 고르기 + 뜻 가리기 -->
+          <div class="wordBar" id="wordTools">
+            <label class="field field--inline">
+              <span class="field__label">곡</span>
+              <select class="input input--select" id="wordSongFilter">
+                <option value="all">전체</option>
+              </select>
+            </label>
+            <button class="btn" id="btnHideMeaning" type="button" aria-pressed="false">뜻 가리기</button>
+          </div>
+
+          <ul class="wordList" id="wordList"></ul>
+
+          <!-- 저장한 단어가 없을 때 -->
+          <div class="empty" id="wordsEmpty" hidden>
+            <img class="px" src="assets/mascot@2x.png" width="128" height="128" alt="우타노트 마스코트" />
+            <p class="empty__title">아직 저장한 단어가 없어요</p>
+            <p class="empty__sub">가사 보기에서 일본어 단어를 선택하면 저장할 수 있어요</p>
+            <button class="btn btn--primary" data-go="songs" type="button">곡 목록으로</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───── 화면 5: 설정 (SETTINGS.EXE) ───── -->
     <section class="view" id="view-settings">
       <div class="window">
         <header class="titlebar">
@@ -262,6 +300,73 @@
     </section>
 
   </main>
+</div>
+
+<!-- ===== 단어 선택 막대: 일본어 가사에서 글자를 선택하면 떠요 ===== -->
+<div class="pickBar" id="pickBar" hidden>
+  <span class="pickBar__word ja" id="pickWord"></span>
+  <button class="btn btn--primary" id="btnSaveWord" type="button">
+    <img class="px" src="assets/icon-words@2x.png" width="64" height="64" alt="" />
+    단어 저장
+  </button>
+  <button class="btn" id="btnPickClose" type="button" aria-label="닫기">✕</button>
+</div>
+
+<!-- ===== 단어 저장 창 ===== -->
+<div class="modalBack" id="wordBack" hidden>
+  <div class="window window--modal" role="dialog" aria-modal="true" aria-labelledby="wordWinName">
+    <header class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="titlebar__name" id="wordWinName">NEW_WORD.TXT</span>
+    </header>
+    <div class="window__body">
+      <form id="wordForm" novalidate>
+        <label class="field">
+          <span class="field__label">단어</span>
+          <input class="input ja" id="wWord" type="text" autocomplete="off" />
+        </label>
+        <label class="field">
+          <!-- 읽기는 히라가나로만 적어요. 한글 발음 표기는 쓰지 않아요 -->
+          <span class="field__label">읽기 (히라가나)</span>
+          <input class="input ja" id="wReading" type="text" placeholder="예) ひらがな" autocomplete="off" />
+        </label>
+        <label class="field">
+          <span class="field__label">뜻</span>
+          <input class="input" id="wMeaning" type="text" placeholder="한국어 뜻" autocomplete="off" />
+        </label>
+        <p class="modal__from" id="wFrom"></p>
+        <div class="modal__actions">
+          <button class="btn btn--primary" type="submit">저장</button>
+          <button class="btn" id="wCancel" type="button">취소</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 줄 메모 창 ===== -->
+<div class="modalBack" id="memoBack" hidden>
+  <div class="window window--modal" role="dialog" aria-modal="true" aria-labelledby="memoWinName">
+    <header class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="titlebar__name" id="memoWinName">MEMO.TXT</span>
+    </header>
+    <div class="window__body">
+      <p class="modal__from ja" id="memoLine"></p>
+      <form id="memoForm" novalidate>
+        <label class="field">
+          <span class="field__label">문법 메모</span>
+          <textarea class="input input--area" id="mText" rows="4"
+            placeholder="예) 〜ても = ~해도"></textarea>
+        </label>
+        <div class="modal__actions">
+          <button class="btn btn--primary" type="submit">저장</button>
+          <button class="btn" id="mClear" type="button">메모 지우기</button>
+          <button class="btn" id="mCancel" type="button">취소</button>
+        </div>
+      </form>
+    </div>
+  </div>
 </div>
 
 <!-- ===== ERROR 팝업 창: 확인·오류 메시지를 띄워요 ===== -->

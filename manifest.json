@@ -1,0 +1,26 @@
+{
+  "name": "우타노트 — J-pop 가사 공부",
+  "short_name": "우타노트",
+  "description": "J-pop 가사를 일본어 원문과 한국어 해석만으로 읽으며 공부하는 개인용 앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#BFEDE6",
+  "theme_color": "#BFEDE6",
+  "icons": [
+    {
+      "src": "assets/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<!--
+  우타노트(歌ノート) — J-pop 가사 공부 앱 / 1단계 뼈대
+  · 일본어 원문 + 한국어 해석만 보여줘요. 한글 발음 표기는 넣지 않아요.
+  · 프레임워크 없이 순수 HTML/CSS/JS로만 만들었어요.
+-->
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <!-- 폰에서 확대 없이 제 크기로 보이게 해요 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#BFEDE6" />
+  <title>우타노트 — J-pop 가사 공부</title>
+
+  <!-- 폰 홈 화면에 추가했을 때 쓰는 앱 아이콘과 설정 -->
+  <link rel="icon" href="assets/app-icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/app-icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <!-- 아이폰에서 홈 화면 앱처럼 열리게 해요 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="우타노트" />
+
+  <!-- 픽셀 글꼴 갈무리(Galmuri): 창 제목·버튼·메뉴에 써요 -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri/dist/Galmuri11.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri/dist/Galmuri14.css" />
+  <!-- 한국어 본문 글꼴 Pretendard -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" />
+  <!-- 일본어 본문 글꼴 Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" />
+
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ===== 앱 전체 틀: PC는 [사이드바 | 본문], 폰은 [본문] + 하단 탭 바 ===== -->
+<div class="app">
+
+  <!-- ===== 메뉴 (PC: 왼쪽 사이드바 / 폰: 아래 탭 바) ===== -->
+  <nav class="nav" id="nav">
+    <!-- 사이드바 머리글: 폰에서는 숨겨요 -->
+    <div class="nav__brand">
+      <img class="px" src="assets/mascot@2x.png" width="64" height="64" alt="" />
+      <div class="nav__brandText">
+        <strong>우타노트</strong>
+        <span>歌ノート</span>
+      </div>
+    </div>
+
+    <!-- data-go 값이 화면 id예요. app.js가 이 값을 보고 화면을 바꿔요 -->
+    <button class="navItem is-active" data-go="songs" type="button">
+      <img class="px" src="assets/icon-songs@2x.png" width="64" height="64" alt="" />
+      <span>곡 목록</span>
+    </button>
+    <button class="navItem" data-go="editor" type="button">
+      <img class="px" src="assets/icon-add@2x.png" width="64" height="64" alt="" />
+      <span>곡 추가</span>
+    </button>
+    <button class="navItem" data-go="settings" type="button">
+      <img class="px" src="assets/icon-settings@2x.png" width="64" height="64" alt="" />
+      <span>설정</span>
+    </button>
+  </nav>
+
+  <!-- ===== 본문: 화면 3개가 들어가고, 하나씩만 보여요 ===== -->
+  <main class="main">
+
+    <!-- ───── 화면 1: 곡 목록 (SONGS.EXE) ───── -->
+    <section class="view is-active" id="view-songs">
+      <div class="window">
+        <!-- 제목 표시줄: 동그란 버튼 3개 + 창 이름 -->
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="titlebar__name">SONGS.EXE</span>
+          <span class="titlebar__count" id="songCount"></span>
+        </header>
+
+        <div class="window__body">
+          <!-- 곡이 하나라도 있으면 여기에 카드가 들어가요 -->
+          <ul class="songList" id="songList"></ul>
+
+          <!-- 곡이 없을 때 보여주는 빈 화면 -->
+          <div class="empty" id="songsEmpty" hidden>
+            <img class="px" src="assets/mascot@2x.png" width="128" height="128" alt="우타노트 마스코트" />
+            <p class="empty__title">아직 곡이 없어요</p>
+            <p class="empty__sub">좋아하는 노래의 가사와 해석을 붙여넣고 시작해요</p>
+            <button class="btn btn--primary" data-go="editor" type="button">+ 곡 추가</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───── 화면 2: 곡 추가 (NEW_SONG.TXT) ───── -->
+    <section class="view" id="view-editor">
+      <div class="window">
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <!-- 창 이름은 '새 곡'과 '수정'일 때 서로 바뀌어요 -->
+          <span class="titlebar__name" id="editorWinName">NEW_SONG.TXT</span>
+        </header>
+
+        <div class="window__body">
+          <!-- 수정 모드일 때만 보이는 안내 띠 -->
+          <p class="editHint" id="editHint" hidden></p>
+
+          <!-- novalidate: 브라우저 기본 경고 대신 앱이 직접 안내해요 -->
+          <form id="songForm" novalidate>
+
+            <!-- 제목 / 가수 -->
+            <div class="fieldRow">
+              <label class="field">
+                <span class="field__label">곡 제목</span>
+                <input class="input" id="fTitle" type="text" placeholder="예) 群青" autocomplete="off" />
+              </label>
+              <label class="field">
+                <span class="field__label">가수</span>
+                <input class="input" id="fArtist" type="text" placeholder="예) YOASOBI" autocomplete="off" />
+              </label>
+            </div>
+
+            <!-- 가사 칸 2개: 폰은 위아래로, PC는 좌우로 나란히 놓여요 -->
+            <div class="paneRow">
+              <label class="field">
+                <span class="field__label">일본어 가사</span>
+                <textarea class="input input--area ja" id="fJa" rows="14"
+                  placeholder="일본어 가사를 한 줄에 한 소절씩 붙여넣어요&#10;빈 줄은 알아서 건너뛰어요"></textarea>
+                <span class="counter" id="cJa">0줄</span>
+              </label>
+              <label class="field">
+                <span class="field__label">한국어 해석</span>
+                <textarea class="input input--area" id="fKo" rows="14"
+                  placeholder="같은 순서로 해석을 붙여넣어요&#10;일본어 3번째 줄 ↔ 해석 3번째 줄"></textarea>
+                <span class="counter" id="cKo">0줄</span>
+              </label>
+            </div>
+
+            <!-- 줄 수가 다를 때만 보이는 안내문 -->
+            <p class="warn" id="lineWarn" hidden></p>
+
+            <div class="formActions">
+              <button class="btn btn--primary" id="btnSave" type="submit">저장</button>
+              <!-- 취소는 상황에 따라 목록 또는 가사 보기로 돌아가요 (app.js가 판단) -->
+              <button class="btn" id="btnCancel" type="button">취소</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───── 화면 4: 설정 (SETTINGS.EXE) ───── -->
+    <section class="view" id="view-settings">
+      <div class="window">
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="titlebar__name">SETTINGS.EXE</span>
+        </header>
+
+        <div class="window__body">
+
+          <!-- 테마 -->
+          <div class="setGroup">
+            <p class="setGroup__title">
+              <img class="px" src="assets/icon-settings@2x.png" width="64" height="64" alt="" />
+              화면 테마
+            </p>
+            <p class="setGroup__desc">밤에 폰으로 볼 때는 다크 모드가 눈에 편해요.</p>
+            <div class="segment" id="themeSeg">
+              <button class="segBtn" data-theme="light" type="button">라이트</button>
+              <button class="segBtn" data-theme="dark" type="button">다크</button>
+            </div>
+          </div>
+
+          <!-- 글자 크기 -->
+          <div class="setGroup">
+            <p class="setGroup__title">가사 글자 크기</p>
+            <p class="setGroup__desc">가사 보기 화면의 일본어와 해석 크기를 함께 조절해요.</p>
+            <div class="segment" id="fontSeg">
+              <button class="segBtn" data-font="small" type="button">작게</button>
+              <button class="segBtn" data-font="medium" type="button">보통</button>
+              <button class="segBtn" data-font="large" type="button">크게</button>
+            </div>
+
+            <!-- 고른 크기를 바로 확인할 수 있는 미리보기 -->
+            <div class="sizePreview">
+              <p class="ly-ja" lang="ja">日本語の歌詞はこの大きさです</p>
+              <p class="ly-ko" lang="ko">한국어 해석은 이 크기예요</p>
+            </div>
+          </div>
+
+          <!-- 데이터 주고받기 (폰 ↔ PC) -->
+          <div class="setGroup">
+            <p class="setGroup__title">
+              <img class="px" src="assets/icon-save@2x.png" width="64" height="64" alt="" />
+              데이터 내보내기 · 불러오기
+            </p>
+            <p class="setGroup__desc">
+              곡과 설정을 JSON 파일 하나로 주고받아요.
+              PC에서 내보낸 파일을 폰에서 불러오면 같은 곡을 이어서 볼 수 있어요.
+              <strong>가사가 담긴 파일이라 깃허브에는 올리지 않아요.</strong>
+            </p>
+            <div class="setActions">
+              <button class="btn btn--primary" id="btnExport" type="button">
+                <img class="px" src="assets/icon-save@2x.png" width="64" height="64" alt="" />
+                내보내기
+              </button>
+              <button class="btn" id="btnImport" type="button">불러오기</button>
+            </div>
+            <!-- 실제 파일 고르기 칸은 숨겨두고 위 버튼으로 눌러요 -->
+            <input type="file" id="fileInput" accept=".json,application/json" hidden />
+            <p class="setGroup__note" id="dataNote"></p>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ───── 화면 3: 가사 보기 (LYRICS.TXT) ───── -->
+    <section class="view" id="view-lyrics">
+      <div class="window">
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <span class="titlebar__name">LYRICS.TXT</span>
+        </header>
+
+        <div class="window__body">
+          <button class="btn btn--back" data-go="songs" type="button">← 곡 목록</button>
+
+          <!-- 곡 제목 / 가수 -->
+          <div class="songHead">
+            <h2 class="songHead__title" id="lyTitle"></h2>
+            <p class="songHead__artist" id="lyArtist"></p>
+          </div>
+
+          <!-- 공부 도구 모음 -->
+          <div class="lyToolbar">
+            <button class="btn" id="btnRevealAll" type="button" aria-pressed="false">해석 전체 보이기</button>
+            <!-- 상태(공부 중 / 다 외움)를 번갈아 바꿔요 -->
+            <button class="btn" id="btnStatus" type="button"></button>
+
+            <!-- 글자 크기: 작게 ↔ 보통 ↔ 크게 로 한 칸씩 움직여요 -->
+            <span class="fontBtns">
+              <button class="btn btn--icon" id="btnFontDown" type="button" title="글자 작게" aria-label="글자 작게">가−</button>
+              <button class="btn btn--icon" id="btnFontUp" type="button" title="글자 크게" aria-label="글자 크게">가+</button>
+            </span>
+
+            <span class="lyToolbar__gap"></span>
+
+            <button class="btn" id="btnEdit" type="button">수정</button>
+            <button class="btn btn--danger" id="btnDelete" type="button">
+              <img class="px" src="assets/icon-trash@2x.png" width="64" height="64" alt="" />
+              삭제
+            </button>
+          </div>
+
+          <p class="lyHint">줄을 탭하면 그 줄의 해석만 보여요</p>
+
+          <!-- 가사: 일본어 한 줄 + 바로 아래 해석 한 줄 (해석은 기본으로 흐리게) -->
+          <ol class="lyrics" id="lyLines"></ol>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ===== ERROR 팝업 창: 확인·오류 메시지를 띄워요 ===== -->
+<div class="modalBack" id="modalBack" hidden>
+  <div class="window window--modal" role="alertdialog" aria-modal="true" aria-labelledby="modalName">
+    <header class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="titlebar__name" id="modalName">ERROR</span>
+    </header>
+    <div class="window__body modal__body">
+      <p class="modal__msg" id="modalMsg"></p>
+      <!-- 되묶는 팝업일 때만 '취소' 버튼이 같이 나와요 -->
+      <div class="modal__actions">
+        <button class="btn btn--primary" id="modalOk" type="button">OK</button>
+        <!-- 고를 것이 셋일 때(덮어쓰기/합치기/취소) 쓰는 가운데 버튼 -->
+        <button class="btn" id="modalAlt" type="button" hidden></button>
+        <button class="btn" id="modalCancel" type="button" hidden>취소</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

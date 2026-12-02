@@ -1,0 +1,19 @@
+# ── 가사가 담긴 백업 파일은 깃허브에 올리지 않아요 ──
+# (PRD 핵심 원칙 3: 깃허브에 올리는 건 앱 코드뿐이에요)
+utanote-backup*.json
+*-backup.json
+backup/
+백업/
+
+# ── 운영체제·편집기가 만드는 파일 ──
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# ── 개인 메모를 올리고 싶지 않으면 아래 주석을 풀어요 ──
+# J-pop 가사 공부 앱 PRD.md
+
+# ── 원본 그림(용량이 커요). 저장용으로 올리고 싶으면 주석으로 남겨둬요 ──
+# assets/originals/

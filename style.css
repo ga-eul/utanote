@@ -1,0 +1,745 @@
+/* ==========================================================================
+   우타노트 — 파스텔 레트로 컴퓨터 스타일
+   창 틀·모눈 배경·버튼·팝업은 그림 없이 전부 CSS로 그려요.
+   ========================================================================== */
+
+/* ---------- 색·치수를 한곳에 모아둬요 (고치고 싶으면 여기만) ---------- */
+:root {
+  --mint:   #BFEDE6;  /* 민트 */
+  --pink:   #F9C6DD;  /* 핑크 */
+  --lemon:  #FCEFC2;  /* 연노랑 */
+  --purple: #C9C4F2;  /* 연보라 */
+  --line:   #B8506E;  /* 테두리 장밋빛 */
+  --white:  #FFFFFF;  /* 창 안쪽 흰색 */
+
+  --ink:    #3A2B33;  /* 기본 글자색 (일본어 가사) */
+  --sub:    #8C8794;  /* 흐린 글자색 (한국어 해석) */
+
+  --bw: 3px;                                  /* 테두리 굵기 */
+  --radius: 10px;                             /* 창 모서리 */
+  --shadow: 4px 4px 0 rgba(184, 80, 110, .30); /* 레트로 각진 그림자 */
+
+  /* 글꼴 묶음: 픽셀(메뉴·버튼·제목) / 본문(가사) */
+  --font-px: "Galmuri11", "Galmuri14", monospace;
+  --font-body: "Pretendard Variable", Pretendard, "Noto Sans JP",
+               system-ui, -apple-system, sans-serif;
+  --font-ja: "Noto Sans JP", "Pretendard Variable", Pretendard, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--ink);
+  /* 배경: 연한 모눈종이 + 민트 → 핑크 → 연노랑 그라데이션 */
+  background-color: var(--mint);
+  background-image:
+    /* 모눈 가로줄 */
+    repeating-linear-gradient(to bottom, rgba(184, 80, 110, .09) 0 1px, transparent 1px 24px),
+    /* 모눈 세로줄 */
+    repeating-linear-gradient(to right,  rgba(184, 80, 110, .09) 0 1px, transparent 1px 24px),
+    /* 파스텔 그라데이션 */
+    linear-gradient(145deg, var(--mint) 0%, var(--pink) 52%, var(--lemon) 100%);
+  background-attachment: fixed;
+}
+
+/* 픽셀 그림은 확대·축소해도 선명하게 (@2x 파일을 절반 크기로 표시) */
+.px {
+  image-rendering: pixelated;
+  width: 32px;
+  height: 32px;
+}
+
+/* ==========================================================================
+   레이아웃 — 768px 기준으로 폰/PC를 나눠요
+   기본(폰): 한 단 + 하단 탭 바   /   768px 이상(PC): 왼쪽 사이드바
+   ========================================================================== */
+.app {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.main {
+  flex: 1;
+  padding: 14px 14px calc(78px + 14px); /* 아래는 탭 바에 가리지 않도록 띄워요 */
+  min-width: 0;
+}
+
+/* 화면 3개 중 is-active 하나만 보여요 */
+.view { display: none; }
+.view.is-active { display: block; }
+
+/* ---------- 메뉴: 폰에서는 화면 아래 탭 바 ---------- */
+.nav {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 20;
+  display: flex;
+  background: var(--lemon);
+  border-top: var(--bw) solid var(--line);
+  padding: 6px;
+  gap: 6px;
+}
+.nav__brand { display: none; } /* 폰에서는 머리글을 숨겨요 */
+
+.navItem {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--line);
+  background: transparent;
+  border: var(--bw) solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.navItem.is-active {
+  background: var(--white);
+  border-color: var(--line);
+}
+.navItem img { width: 28px; height: 28px; }
+
+/* ==========================================================================
+   창(윈도우) — 제목 표시줄 + 동그란 버튼 3개
+   ========================================================================== */
+.window {
+  background: var(--white);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--purple);
+  border-bottom: var(--bw) solid var(--line);
+}
+
+/* 동그란 버튼 3개 (민트·핑크·연노랑) */
+.dots { display: flex; gap: 6px; }
+.dots i {
+  width: 12px; height: 12px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--mint);
+}
+.dots i:nth-child(2) { background: var(--pink); }
+.dots i:nth-child(3) { background: var(--lemon); }
+
+.titlebar__name {
+  font-family: var(--font-px);
+  font-size: 13px;
+  color: var(--line);
+  letter-spacing: .5px;
+}
+.titlebar__count {
+  margin-left: auto;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--line);
+  opacity: .75;
+}
+
+.window__body { padding: 16px; }
+
+/* ==========================================================================
+   버튼
+   ========================================================================== */
+.btn {
+  font-family: var(--font-px);
+  font-size: 12px;
+  color: var(--line);
+  background: var(--white);
+  border: var(--bw) solid var(--line);
+  border-radius: 8px;
+  padding: 9px 14px;
+  cursor: pointer;
+  box-shadow: 3px 3px 0 rgba(184, 80, 110, .25);
+}
+.btn:hover { background: var(--lemon); }
+/* 누르면 살짝 눌리는 느낌 */
+.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(184, 80, 110, .25); }
+.btn--primary { background: var(--mint); }
+.btn--primary:hover { background: var(--pink); }
+.btn--back { margin-bottom: 14px; }
+
+/* ==========================================================================
+   화면 1 — 곡 목록
+   ========================================================================== */
+.songList {
+  list-style: none;
+  margin: 0; padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.songCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  background: var(--white);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 rgba(184, 80, 110, .22);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.songCard:hover { background: var(--lemon); }
+.songCard:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(184, 80, 110, .22); }
+
+.songCard__text { min-width: 0; flex: 1; }
+.songCard__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  /* 제목이 길면 말줄임표로 끊어요 */
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.songCard__artist {
+  margin: 2px 0 0;
+  font-size: .85rem;
+  color: var(--sub);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 상태 배지 (그림이 아직 없어서 글자로 표시해요) */
+.badge {
+  flex-shrink: 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  background: var(--mint);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+
+/* ---------- 곡이 없을 때 ---------- */
+.empty { text-align: center; padding: 28px 10px 34px; }
+.empty .px { width: 128px; height: 128px; }
+.empty__title {
+  font-family: var(--font-px);
+  font-size: 15px;
+  color: var(--line);
+  margin: 14px 0 6px;
+}
+.empty__sub { margin: 0 0 18px; font-size: .9rem; color: var(--sub); }
+
+/* ==========================================================================
+   화면 2 — 곡 추가
+   ========================================================================== */
+.fieldRow, .paneRow { display: grid; gap: 14px; margin-bottom: 14px; }
+
+.field { display: block; min-width: 0; }
+.field__label {
+  display: block;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--line);
+  margin-bottom: 6px;
+}
+
+.input {
+  width: 100%;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  color: var(--ink);
+  background: #FFFDF8;
+  border: var(--bw) solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.input:focus {
+  outline: none;
+  background: var(--white);
+  box-shadow: 0 0 0 3px rgba(201, 196, 242, .8); /* 연보라 테두리 강조 */
+}
+.input--area { resize: vertical; line-height: 1.75; }
+.input--area.ja { font-family: var(--font-ja); } /* 일본어 칸은 일본어 글꼴로 */
+
+/* 줄 수 표시 */
+.counter {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--line);
+  opacity: .8;
+}
+.counter.is-bad { color: #D6245A; opacity: 1; } /* 줄 수가 다르면 빨간색 */
+
+/* 줄 수 안내문 */
+.warn {
+  margin: 0 0 14px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  line-height: 1.7;
+  color: #D6245A;
+  background: #FFF0F4;
+  border: 2px dashed #D6245A;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.formActions { display: flex; gap: 10px; }
+
+/* ==========================================================================
+   화면 3 — 가사 보기
+   ========================================================================== */
+.songHead {
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 2px dashed rgba(184, 80, 110, .45);
+}
+.songHead__title { margin: 0; font-size: 1.3rem; font-weight: 700; }
+.songHead__artist { margin: 4px 0 0; font-size: .9rem; color: var(--sub); }
+
+.lyrics {
+  list-style: none;
+  margin: 0 auto; padding: 0;
+  max-width: 720px; /* PC에서도 가사 폭을 묶어 읽기 편하게 해요 */
+}
+
+.lyrics li {
+  padding: 10px 2px;
+  border-bottom: 1px solid rgba(184, 80, 110, .14);
+}
+.lyrics li:last-child { border-bottom: none; }
+
+/* 일본어: 크고 진하게 */
+.ly-ja {
+  margin: 0;
+  font-family: var(--font-ja);
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ink);
+}
+/* 한국어 해석: 작고 회색으로 */
+.ly-ko {
+  margin: 3px 0 0;
+  font-family: var(--font-body);
+  font-size: .9rem;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--sub);
+}
+
+/* ==========================================================================
+   ERROR 팝업 창
+   ========================================================================== */
+.modalBack {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(58, 43, 51, .35);
+}
+.window--modal { width: 100%; max-width: 340px; box-shadow: 6px 6px 0 rgba(184, 80, 110, .35); }
+.window--modal .titlebar { background: var(--pink); }
+.modal__body { text-align: center; }
+.modal__msg {
+  font-family: var(--font-px);
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ink);
+  margin: 6px 0 18px;
+  /* 줄바꿈 문자를 그대로 살려요 */
+  white-space: pre-line;
+}
+
+/* ==========================================================================
+   PC 레이아웃 (768px 이상) — 왼쪽 사이드바 + 가사·해석 두 단
+   ========================================================================== */
+@media (min-width: 768px) {
+  .app { flex-direction: row; }
+
+  /* 탭 바를 왼쪽 사이드바로 바꿔요 */
+  .nav {
+    position: sticky;
+    top: 0;
+    left: auto; right: auto; bottom: auto;
+    align-self: flex-start;
+    height: 100vh;
+    width: 210px;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 8px;
+    padding: 18px 14px;
+    border-top: none;
+    border-right: var(--bw) solid var(--line);
+  }
+
+  .nav__brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 4px 16px;
+    margin-bottom: 4px;
+    border-bottom: 2px dashed rgba(184, 80, 110, .45);
+  }
+  .nav__brand .px { width: 44px; height: 44px; }
+  .nav__brandText { display: flex; flex-direction: column; line-height: 1.4; }
+  .nav__brandText strong { font-family: var(--font-px); font-size: 14px; color: var(--line); }
+  .nav__brandText span  { font-family: var(--font-px); font-size: 10px; color: var(--line); opacity: .7; }
+
+  .navItem {
+    flex: 0 0 auto;
+    flex-direction: row;      /* 아이콘 옆에 글자 */
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 12px;
+    padding: 10px 12px;
+  }
+  .navItem img { width: 32px; height: 32px; }
+
+  .main { padding: 24px 28px 28px; }
+
+  /* 제목·가수는 좌우로, 가사 칸도 좌우로 나란히 */
+  .fieldRow { grid-template-columns: 1fr 1fr; }
+  .paneRow  { grid-template-columns: 1fr 1fr; }
+
+  /* 곡 카드를 두 줄로 */
+  .songList { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+  .window__body { padding: 22px 24px; }
+  .ly-ja { font-size: 1.45rem; }
+  .ly-ko { font-size: .95rem; }
+}
+
+/* 아주 넓은 화면에서는 본문이 너무 늘어지지 않게 묶어요 */
+@media (min-width: 1280px) {
+  .main > .view > .window { max-width: 1040px; }
+}
+
+/* ==========================================================================
+   2단계 — 공부 기능 (해석 가리기/보이기, 수정·삭제, 되묶는 팝업)
+   ========================================================================== */
+
+/* ---------- 가사 보기: 공부 도구 모음 ---------- */
+.lyToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 14px;
+  margin-bottom: 4px;
+}
+/* PC에서 수정·삭제 버튼을 오른쪽으로 밀어주는 빈 칸 */
+.lyToolbar__gap { display: none; }
+
+/* 버튼 안에 들어가는 픽셀 아이콘 (128px 파일을 16px로) */
+.btn img.px {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  margin-right: 4px;
+}
+
+/* 삭제 버튼은 눈에 띄게 핑크로 */
+.btn--danger { background: var(--pink); }
+.btn--danger:hover { background: #F7AECB; }
+
+/* 줄을 탭하라는 안내 */
+.lyHint {
+  margin: 0 0 10px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .7;
+}
+
+/* ---------- 해석 가리기/보이기 ---------- */
+
+/* 줄 전체가 탭 대상이에요 */
+.lyrics li {
+  cursor: pointer;
+  border-radius: 8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  transition: background-color .12s ease;
+}
+.lyrics li:hover { background: #FFFBF0; }
+.lyrics li:focus-visible {
+  outline: none;
+  background: #FFFBF0;
+  box-shadow: 0 0 0 3px rgba(201, 196, 242, .9);
+}
+
+/* 해석은 기본으로 흐리게 가려둬요 (먼저 읽고, 나중에 확인해요) */
+.lyrics li .ly-ko {
+  filter: blur(4.5px);
+  opacity: .75;
+  transition: filter .16s ease, opacity .16s ease;
+  user-select: none; /* 가려진 상태에서 실수로 긁히지 않게 */
+}
+
+/* 탭한 줄(또는 전체 보이기)만 선명하게 */
+.lyrics li.is-revealed .ly-ko {
+  filter: none;
+  opacity: 1;
+  user-select: text;
+}
+
+/* 해석이 아예 없는 줄은 가릴 것이 없으니 탭 대상에서 빼요 */
+.lyrics li[data-no-ko="1"] { cursor: default; }
+.lyrics li[data-no-ko="1"]:hover { background: transparent; }
+
+/* ---------- 곡 추가/수정: 수정 중 안내 띠 ---------- */
+.editHint {
+  margin: 0 0 16px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--line);
+  background: var(--mint);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+
+/* ---------- 팝업: 버튼 두 개 ---------- */
+.modal__actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ---------- PC에서는 도구 모음을 한 줄로, 수정·삭제는 오른쪽에 ---------- */
+@media (min-width: 768px) {
+  .lyToolbar {
+    flex-wrap: nowrap;
+    border-bottom: 2px dashed rgba(184, 80, 110, .3);
+    margin-bottom: 10px;
+  }
+  .lyToolbar__gap { display: block; flex: 1; }
+}
+
+/* ==========================================================================
+   3단계 — 다크 모드 · 글자 크기 조절 · 설정 화면
+   ========================================================================== */
+
+/* ---------- 글자 크기: 배수 하나로 가사 크기를 함께 키워요 ---------- */
+:root { --font-scale: 1; }
+html[data-font="small"] { --font-scale: .85; }
+html[data-font="large"] { --font-scale: 1.25; }
+
+/* 앞에서 정한 기본 크기에 배수를 곱해요 (가사 본문만 커져요) */
+.lyrics .ly-ja { font-size: calc(1.3rem * var(--font-scale)); }
+.lyrics .ly-ko { font-size: calc(.9rem  * var(--font-scale)); }
+
+/* ---------- 설정 화면 ---------- */
+.setGroup {
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+}
+.setGroup:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+
+.setGroup__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-px);
+  font-size: 12px;
+  color: var(--line);
+  margin: 0 0 4px;
+}
+.setGroup__desc {
+  margin: 0 0 12px;
+  font-size: .85rem;
+  line-height: 1.6;
+  color: var(--sub);
+}
+
+/* ---------- 세그먼트 버튼 (라이트/다크, 작게/보통/크게) ---------- */
+.segment {
+  display: inline-flex;
+  border: var(--bw) solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 3px 3px 0 var(--shadowc, rgba(184, 80, 110, .25));
+}
+.segBtn {
+  font-family: var(--font-px);
+  font-size: 12px;
+  color: var(--line);
+  background: var(--panel, #FFFFFF);
+  border: none;
+  border-right: 2px solid var(--line);
+  padding: 10px 16px;
+  cursor: pointer;
+}
+.segBtn:last-child { border-right: none; }
+.segBtn:hover { background: var(--lemon); }
+/* 지금 고른 것 */
+.segBtn.is-on { background: var(--mint); }
+.segBtn.is-on:hover { background: var(--mint); }
+
+/* 글자 크기 미리보기 */
+.sizePreview {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--field, #FFFDF8);
+  border: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+  border-radius: 8px;
+}
+.sizePreview .ly-ja { font-size: calc(1.3rem * var(--font-scale)); }
+.sizePreview .ly-ko { font-size: calc(.9rem  * var(--font-scale)); }
+
+/* ---------- 가사 보기: 글자 크기 버튼 (가− / 가+) ---------- */
+.fontBtns { display: inline-flex; gap: 6px; }
+.btn--icon {
+  padding: 9px 11px;
+  min-width: 42px;
+  font-family: var(--font-body);
+  font-size: .95rem;
+  font-weight: 700;
+}
+/* 더 작게/크게 갈 수 없으면 흐리게 */
+.btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.btn:disabled:hover { background: var(--panel, #FFFFFF); }
+.btn:disabled:active { transform: none; }
+
+/* ==========================================================================
+   다크 모드 — 어두운 파스텔
+   html[data-theme="dark"]가 붙으면 색만 갈아끼워요 (구조는 그대로)
+   ========================================================================== */
+html[data-theme="dark"] {
+  --mint:   #24423E;   /* 어두운 민트 */
+  --pink:   #4A2A3A;   /* 어두운 핑크 */
+  --lemon:  #44402A;   /* 어두운 연노랑 */
+  --purple: #332E52;   /* 어두운 연보라 */
+  --line:   #E39AB4;   /* 테두리는 밝은 장밋빛으로 (어두운 바탕에서 보이게) */
+  --panel:  #231E2B;   /* 창 안쪽 */
+  --field:  #1C1824;   /* 입력칸 안쪽 */
+
+  --ink:    #F3ECF2;   /* 기본 글자색 */
+  --sub:    #A49BAE;   /* 흐린 글자색 */
+
+  --rule:    rgba(227, 154, 180, .35);
+  --hair:    rgba(227, 154, 180, .13);
+  --shadowc: rgba(0, 0, 0, .5);
+  --shadow:  4px 4px 0 rgba(0, 0, 0, .5);
+
+  /* 브라우저 기본 스크롤바·입력칸도 어둡게 맞춰요 */
+  color-scheme: dark;
+}
+
+/* 창 안쪽 흰색을 어두운 판으로 */
+html[data-theme="dark"] .window,
+html[data-theme="dark"] .btn,
+html[data-theme="dark"] .segBtn,
+html[data-theme="dark"] .songCard,
+html[data-theme="dark"] .navItem.is-active { background: var(--panel); }
+
+/* 배경: 어두운 모눈 + 어두운 파스텔 그라데이션 */
+html[data-theme="dark"] body {
+  background-color: #1A1620;
+  background-image:
+    repeating-linear-gradient(to bottom, rgba(227, 154, 180, .06) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(to right,  rgba(227, 154, 180, .06) 0 1px, transparent 1px 24px),
+    linear-gradient(145deg, #223E3A 0%, #3B2433 52%, #3A3626 100%);
+}
+
+/* 각진 그림자를 검정으로 */
+html[data-theme="dark"] .btn,
+html[data-theme="dark"] .songCard { box-shadow: 3px 3px 0 var(--shadowc); }
+html[data-theme="dark"] .btn:active,
+html[data-theme="dark"] .songCard:active { box-shadow: 1px 1px 0 var(--shadowc); }
+html[data-theme="dark"] .window--modal { box-shadow: 6px 6px 0 rgba(0, 0, 0, .55); }
+
+/* 입력칸 */
+html[data-theme="dark"] .input { background: var(--field); }
+html[data-theme="dark"] .input:focus {
+  background: var(--panel);
+  box-shadow: 0 0 0 3px rgba(227, 154, 180, .3);
+}
+
+/* 눌렀을 때·올렸을 때 밝아지는 곳들 */
+html[data-theme="dark"] .btn:hover,
+html[data-theme="dark"] .segBtn:hover,
+html[data-theme="dark"] .songCard:hover { background: var(--lemon); }
+html[data-theme="dark"] .segBtn.is-on,
+html[data-theme="dark"] .segBtn.is-on:hover { background: var(--mint); }
+html[data-theme="dark"] .btn--primary { background: var(--mint); }
+html[data-theme="dark"] .btn--primary:hover { background: var(--pink); }
+html[data-theme="dark"] .btn--danger { background: var(--pink); }
+html[data-theme="dark"] .btn--danger:hover { background: #5E3446; }
+html[data-theme="dark"] .btn:disabled:hover { background: var(--panel); }
+
+/* 가사 줄 */
+html[data-theme="dark"] .lyrics li { border-bottom-color: var(--hair); }
+html[data-theme="dark"] .lyrics li:hover,
+html[data-theme="dark"] .lyrics li:focus-visible { background: #2E2738; }
+html[data-theme="dark"] .lyrics li:focus-visible { box-shadow: 0 0 0 3px rgba(227, 154, 180, .3); }
+html[data-theme="dark"] .lyrics li[data-no-ko="1"]:hover { background: transparent; }
+
+/* 점선 구분선들 */
+html[data-theme="dark"] .songHead,
+html[data-theme="dark"] .nav__brand,
+html[data-theme="dark"] .lyToolbar,
+html[data-theme="dark"] .setGroup { border-bottom-color: var(--rule); }
+html[data-theme="dark"] .sizePreview {
+  background: var(--field);
+  border-color: var(--rule);
+}
+
+/* 줄 수 경고 */
+html[data-theme="dark"] .counter.is-bad { color: #FF93AC; }
+html[data-theme="dark"] .warn {
+  color: #FF93AC;
+  background: #3A1F2A;
+  border-color: #FF93AC;
+}
+
+/* 팝업 뒤 어두운 막 */
+html[data-theme="dark"] .modalBack { background: rgba(10, 7, 12, .66); }
+
+/* PC 글자 크기도 배수를 따라가요 (앞의 미디어쿼리 값을 이어받아 곱해요) */
+@media (min-width: 768px) {
+  .lyrics .ly-ja { font-size: calc(1.45rem * var(--font-scale)); }
+  .lyrics .ly-ko { font-size: calc(.95rem  * var(--font-scale)); }
+}
+
+/* ==========================================================================
+   4단계 — 내보내기 · 불러오기
+   ========================================================================== */
+
+.setActions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* 내보내기·불러오기 결과를 알려주는 짧은 줄 */
+.setGroup__note {
+  margin: 12px 0 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--line);
+  opacity: .85;
+}
+.setGroup__note:empty { display: none; }
+
+/* 설명 안의 강조 (가사 파일은 깃허브에 올리지 않아요) */
+.setGroup__desc strong { color: var(--line); font-weight: 700; }
+
+/* 고를 것이 셋일 때 팝업 버튼이 좁은 화면에서 넘치지 않게 */
+.modal__actions { flex-wrap: wrap; }

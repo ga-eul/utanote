@@ -6,7 +6,8 @@
    4단계: 내보내기·불러오기
    5단계: 단어 저장·단어장·줄 메모
    6단계: 후리가나 (한자 위 히라가나 읽기)
-   7단계: 셀프 테스트 (알았어요 / 몰랐어요), 유튜브 연결 (듣기 전용)
+   7단계: 셀프 테스트 (알았어요 / 몰랐어요), 유튜브 연결 (듣기 전용),
+          공부 기록 모아보기 (쌓인 ○·✕를 한자리에서 읽기)
    가사는 내 브라우저에만 저장돼요. 서버로 보내지 않아요.
    ========================================================================== */
 
@@ -216,7 +217,7 @@ function findSong(songId) {
 
 
 /* ==========================================================================
-   3. 화면 바꾸기 (곡 목록 / 곡 추가 / 가사 보기)
+   3. 화면 바꾸기 (곡 목록 / 곡 추가 / 가사 보기 / 단어장 / 테스트 / 기록 / 설정)
    ========================================================================== */
 
 function showView(name) {
@@ -235,8 +236,12 @@ function showView(name) {
      실제로 두 단으로 놓는 일은 CSS가 해요 (여기선 상태만 알려줘요)        */
   document.documentElement.dataset.pane = (name === 'lyrics') ? 'split' : 'single';
 
-  // 메뉴에서 지금 화면을 강조해요 (가사 보기는 곡 목록 쪽을 켜둬요)
-  const navTarget = (name === 'lyrics') ? 'songs' : name;
+  /* 메뉴에서 지금 화면을 강조해요.
+     가사 보기는 곡 목록 쪽, 공부 기록은 테스트 쪽을 켜둬요
+     (메뉴에 따로 칸을 만들면 폰 탭 바가 좁아져서요)                       */
+  let navTarget = name;
+  if (name === 'lyrics') navTarget = 'songs';
+  if (name === 'report') navTarget = 'test';
   document.querySelectorAll('.navItem').forEach((item) => {
     item.classList.toggle('is-active', item.dataset.go === navTarget);
   });
@@ -2495,6 +2500,7 @@ function resetTestRecords() {
   }
 
   renderTestSetup();
+  renderReport();
   renderSongList();
   renderWordList();
   setDataNote('');
@@ -3019,7 +3025,379 @@ function clearYtFrame() {
 
 
 /* ==========================================================================
-   17. 이벤트 연결 — 앱 시작
+   17. 공부 기록 모아보기 (REPORT.TXT)
+   셀프 테스트로 쌓인 ○·✕를 한자리에 모아서 읽기만 하는 화면이에요.
+   새로 저장하는 것이 없어서 데이터 구조는 그대로예요 (version 3).
+   ========================================================================== */
+
+/* '다시 볼 것'에 한 번에 보여줄 개수 (테스트 화면은 12개까지였어요) */
+const REPORT_WEAK_MAX = 40;
+/* 날짜별로 보여줄 날 수 */
+const REPORT_DAY_MAX = 10;
+
+/* 정답률(%)을 내요. 아직 해본 게 없으면 null (화면에는 '—'로 보여줘요) */
+function okRate(ok, ng) {
+  const total = ok + ng;
+  return (total === 0) ? null : Math.round((ok / total) * 100);
+}
+
+/* 정답률을 글자로 (null이면 '—') */
+function rateText(rate) {
+  return (rate === null) ? '—' : rate + '%';
+}
+
+/* 2026-12-03T21:40:00 → 12-03 21:40 */
+function shortWhen(stamp) {
+  return String(stamp || '').slice(5, 16).replace('T', ' ');
+}
+
+/* 테스트 방향을 글자로 */
+function dirLabel(dir) {
+  if (dir === 'ja2ko') return '일본어 → 해석';
+  if (dir === 'mix') return '섞어서';
+  return '해석 → 일본어';
+}
+
+/* 비어 있는 셈 바구니 */
+function emptyCount() {
+  return { total: 0, tested: 0, ok: 0, ng: 0, weak: 0, lastAt: '' };
+}
+
+/* 줄·단어 하나의 기록을 바구니에 더해요 */
+function addToCount(box, obj, canAsk) {
+  // 문제로 낼 수 없는 줄·단어는 셈에 넣지 않아요 (짝이 없거나 뜻이 없는 것)
+  if (!canAsk) return;
+  box.total += 1;
+
+  const stat = statOf(obj);
+  if (stat.ok + stat.ng === 0) return;      // 아직 안 해본 것
+
+  box.tested += 1;
+  box.ok += stat.ok;
+  box.ng += stat.ng;
+  if (isWeak(obj)) box.weak += 1;
+  if (String(stat.lastAt) > box.lastAt) box.lastAt = String(stat.lastAt);
+}
+
+/* 곡 하나의 기록을 셈해요 */
+function songCount(song) {
+  const box = emptyCount();
+  (song.lines || []).forEach((line) => {
+    addToCount(box, line, Boolean(line.ja && line.ko));
+  });
+  return box;
+}
+
+/* 단어장 전체의 기록을 셈해요 */
+function wordsCount() {
+  const box = emptyCount();
+  data.words.forEach((word) => {
+    addToCount(box, word, Boolean(word.word && word.meaning));
+  });
+  return box;
+}
+
+/* 가사 줄과 단어를 모두 합친 전체 기록 */
+function totalCount() {
+  const lines = emptyCount();
+  data.songs.forEach((song) => {
+    const box = songCount(song);
+    lines.total += box.total;
+    lines.tested += box.tested;
+    lines.ok += box.ok;
+    lines.ng += box.ng;
+    lines.weak += box.weak;
+    if (box.lastAt > lines.lastAt) lines.lastAt = box.lastAt;
+  });
+
+  const words = wordsCount();
+
+  return {
+    lines: lines,
+    words: words,
+    ok: lines.ok + words.ok,
+    ng: lines.ng + words.ng,
+    weak: lines.weak + words.weak,
+    lastAt: (words.lastAt > lines.lastAt) ? words.lastAt : lines.lastAt
+  };
+}
+
+/* 날짜별로 묶어요 (테스트 한 판씩의 기록을 날짜로 모아요) */
+function countByDay(max) {
+  const map = new Map();
+
+  (data.tests || []).forEach((log) => {
+    const day = String(log.finishedAt || '').slice(0, 10);
+    if (day.length !== 10) return;
+
+    const box = map.get(day) || { day: day, runs: 0, ok: 0, ng: 0 };
+    box.runs += 1;
+    box.ok += Number(log.ok) || 0;
+    box.ng += Number(log.ng) || 0;
+    map.set(day, box);
+  });
+
+  // 최근 날짜부터
+  return Array.from(map.values())
+    .sort((a, b) => b.day.localeCompare(a.day))
+    .slice(0, max);
+}
+
+
+/* ---- 그리기 ---- */
+
+/* 화면에 들어올 때마다 지금 기록으로 다시 그려요 */
+function renderReport() {
+  const sum = totalCount();
+  const runs = Array.isArray(data.tests) ? data.tests.length : 0;
+  const hasRecord = (sum.ok + sum.ng > 0) || (runs > 0);
+
+  $('#reportEmpty').hidden = hasRecord;
+  $('#reportBody').hidden = !hasRecord;
+  $('#reportCount').textContent = hasRecord ? `테스트 ${runs}번` : '';
+
+  if (!hasRecord) return;
+
+  renderReportStats(sum, runs);
+  renderReportDays();
+  renderReportSongs();
+  renderReportWords();
+  renderReportWeak();
+  renderReportLog();
+}
+
+/* 한눈에 보는 숫자 넷 */
+function renderReportStats(sum, runs) {
+  const wrap = $('#reportStats');
+  wrap.innerHTML = '';
+
+  const box = (label, value, sub) => {
+    const div = document.createElement('div');
+    div.className = 'statBox';
+
+    const v = document.createElement('p');
+    v.className = 'statBox__value';
+    v.textContent = value;
+
+    const l = document.createElement('p');
+    l.className = 'statBox__label';
+    l.textContent = label;
+
+    const s = document.createElement('p');
+    s.className = 'statBox__sub';
+    s.textContent = sub;
+
+    div.append(v, l, s);
+    wrap.append(div);
+  };
+
+  box('정답률', rateText(okRate(sum.ok, sum.ng)), `○ ${sum.ok} · ✕ ${sum.ng}`);
+  box('푼 문제', `${sum.ok + sum.ng}개`, `테스트 ${runs}번`);
+  box('해본 가사 줄', `${sum.lines.tested} / ${sum.lines.total}`,
+      (sum.lines.total === 0) ? '가사 줄이 없어요' : `${rateText(okRate(sum.lines.ok, sum.lines.ng))} 알았어요`);
+  box('아직 약한 것', `${sum.weak}개`, '몰랐어요가 더 많은 것');
+
+  // 마지막으로 테스트한 때
+  const last = sum.lastAt || ((data.tests && data.tests[0]) ? data.tests[0].finishedAt : '');
+  $('#reportWhen').textContent = last ? `마지막 테스트 ${shortWhen(last)}` : '';
+}
+
+/* 비율 막대를 하나 만들어요 (민트로 채워지는 쪽이 '알았어요'예요) */
+function makeBar(percent) {
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+
+  const fill = document.createElement('span');
+  fill.className = 'bar__fill';
+  fill.style.width = Math.max(0, Math.min(100, Number(percent) || 0)) + '%';
+
+  bar.append(fill);
+  return bar;
+}
+
+/* 날짜별 목록 */
+function renderReportDays() {
+  const group = $('#reportDaysGroup');
+  const ul = $('#reportDayList');
+  const days = countByDay(REPORT_DAY_MAX);
+
+  ul.innerHTML = '';
+  if (days.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+
+  days.forEach((day) => {
+    const li = document.createElement('li');
+
+    const when = document.createElement('span');
+    when.className = 'dayList__when';
+    when.textContent = day.day.slice(5);            // 2026-12-03 → 12-03
+
+    const rate = okRate(day.ok, day.ng);
+
+    const tag = document.createElement('span');
+    tag.className = 'dayList__tag';
+    tag.textContent = `○ ${day.ok} · ✕ ${day.ng} · ${day.runs}번`;
+
+    li.append(when, makeBar(rate === null ? 0 : rate), tag);
+    ul.append(li);
+  });
+}
+
+/* 카드 하나를 만들어요 (곡별·단어장이 같은 모양을 써요) */
+function makeRepCard(title, count, tagText) {
+  const li = document.createElement('li');
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'repCard' + (count.tested === 0 ? ' is-untested' : '');
+
+  const head = document.createElement('div');
+  head.className = 'repCard__head';
+
+  const name = document.createElement('span');
+  name.className = 'repCard__title';
+  name.textContent = title;
+
+  const rate = okRate(count.ok, count.ng);
+
+  const rateEl = document.createElement('span');
+  rateEl.className = 'repCard__rate';
+  rateEl.textContent = rateText(rate);
+
+  head.append(name, rateEl);
+
+  const tag = document.createElement('span');
+  tag.className = 'repCard__tag';
+  tag.textContent = tagText;
+
+  btn.append(head, makeBar(rate === null ? 0 : rate), tag);
+  li.append(btn);
+
+  return { li: li, btn: btn };
+}
+
+/* 곡별 — 다시 볼 줄이 많은 곡부터 */
+function renderReportSongs() {
+  const group = $('#reportSongsGroup');
+  const ul = $('#reportSongList');
+
+  ul.innerHTML = '';
+
+  // 문제로 낼 수 있는 줄이 있는 곡만 보여줘요
+  const rows = data.songs
+    .map((song) => ({ song: song, count: songCount(song) }))
+    .filter((row) => row.count.total > 0);
+
+  if (rows.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+
+  rows.sort((a, b) => {
+    // 아직 한 번도 안 해본 곡은 아래로 모아요
+    const aNew = (a.count.tested === 0);
+    const bNew = (b.count.tested === 0);
+    if (aNew !== bNew) return aNew ? 1 : -1;
+
+    // 다시 볼 줄이 많은 곡 → 정답률이 낮은 곡 → 제목 순
+    const aRate = okRate(a.count.ok, a.count.ng);
+    const bRate = okRate(b.count.ok, b.count.ng);
+    return (b.count.weak - a.count.weak) ||
+           ((aRate === null ? 101 : aRate) - (bRate === null ? 101 : bRate)) ||
+           String(a.song.title).localeCompare(String(b.song.title));
+  });
+
+  rows.forEach((row) => {
+    const count = row.count;
+    const tag = (count.tested === 0)
+      ? `${count.total}줄 · 아직 테스트 안 해봤어요`
+      : `해본 줄 ${count.tested}/${count.total} · ○ ${count.ok} · ✕ ${count.ng}` +
+        (count.weak > 0 ? ` · 약한 줄 ${count.weak}` : '');
+
+    const card = makeRepCard(row.song.title || '제목 없음', count, tag);
+    card.btn.dataset.songId = row.song.id;
+    ul.append(card.li);
+  });
+}
+
+/* 단어장 — 한 칸으로 모아서 */
+function renderReportWords() {
+  const group = $('#reportWordsGroup');
+  const box = $('#reportWordsBox');
+
+  box.innerHTML = '';
+
+  const count = wordsCount();
+  if (count.total === 0) {
+    group.hidden = true;                       // 뜻을 적은 단어가 없으면 숨겨요
+    return;
+  }
+  group.hidden = false;
+
+  const tag = (count.tested === 0)
+    ? `단어 ${count.total}개 · 아직 테스트 안 해봤어요`
+    : `해본 단어 ${count.tested}/${count.total} · ○ ${count.ok} · ✕ ${count.ng}` +
+      (count.weak > 0 ? ` · 약한 단어 ${count.weak}` : '');
+
+  // 누르면 단어장으로 가요 (누름은 아래 reportWordsBox에 걸어뒀어요)
+  const card = makeRepCard('단어장 전체', count, tag);
+  box.append(card.li);
+}
+
+/* 다시 볼 것 — 테스트 화면보다 넉넉하게 보여줘요 */
+function renderReportWeak() {
+  const group = $('#reportWeakGroup');
+  const items = collectWeakItems();
+
+  if (items.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+
+  renderWeakList($('#reportWeakList'), items.slice(0, REPORT_WEAK_MAX));
+  $('#reportWeakNote').textContent = (items.length > REPORT_WEAK_MAX)
+    ? `모두 ${items.length}개 중 ${REPORT_WEAK_MAX}개만 보여줘요.`
+    : '';
+}
+
+/* 테스트 한 판씩의 기록 (들고 있는 것 모두) */
+function renderReportLog() {
+  const group = $('#reportLogGroup');
+  const ul = $('#reportLogList');
+
+  ul.innerHTML = '';
+
+  if (!Array.isArray(data.tests) || data.tests.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+
+  data.tests.forEach((log) => {
+    const li = document.createElement('li');
+    li.className = 'logItem';
+
+    const what = (log.kind === 'words') ? '단어장' : '가사 줄';
+    const where = (log.songId === 'all') ? '전체' : (log.songTitle || '곡 하나');
+    const rate = okRate(Number(log.ok) || 0, Number(log.ng) || 0);
+
+    li.textContent = `${shortWhen(log.finishedAt)} · ${what}(${where}) · ` +
+      `${dirLabel(log.direction)} · ${log.total}문제 · ` +
+      `○ ${log.ok} / ✕ ${log.ng} · ${rateText(rate)}` +
+      (log.weakOnly ? ' · 몰랐던 것만' : '');
+
+    ul.append(li);
+  });
+}
+
+
+/* ==========================================================================
+   18. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
@@ -3041,6 +3419,8 @@ function init() {
         setTestStage('setup');
         renderTestSetup();
       }
+      // 공부 기록: 들어올 때마다 지금 기록으로 다시 그려요
+      if (btn.dataset.go === 'report') renderReport();
       showView(btn.dataset.go);
     });
   });
@@ -3205,6 +3585,22 @@ function init() {
   };
   $('#testWeakList').addEventListener('click', weakJump);
   $('#resultNgList').addEventListener('click', weakJump);
+  $('#reportWeakList').addEventListener('click', weakJump);
+
+  // ---- 공부 기록 (REPORT.TXT) ----
+  // 곡 카드를 누르면 그 곡 가사로 가요 (카드는 그릴 때마다 새로 만들어져서 위임해요)
+  $('#reportSongList').addEventListener('click', (event) => {
+    const card = event.target.closest('.repCard');
+    if (card && card.dataset.songId) openSong(card.dataset.songId);
+  });
+  // 단어장 카드를 누르면 단어장으로 가요
+  $('#reportWordsBox').addEventListener('click', (event) => {
+    const card = event.target.closest('.repCard');
+    if (!card) return;
+    refreshWordSongFilter();
+    renderWordList();
+    showView('words');
+  });
 
   // ---- 셀프 테스트: 문제 풀기 ----
   $('#btnQuizReveal').addEventListener('click', revealQuiz);

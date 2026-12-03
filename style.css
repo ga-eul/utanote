@@ -1483,6 +1483,177 @@ html[data-theme="dark"] .backupStat.is-warn {
 }
 
 /* ==========================================================================
+   화면 7 — 공부 기록 (REPORT.TXT)
+   셀프 테스트로 쌓인 ○·✕를 모아 보여줘요.
+   막대도 그림 없이 CSS로 그려요 (민트로 채워진 쪽이 '알았어요')
+   ========================================================================== */
+
+/* 한눈에 보는 숫자 넷. 폰에서는 2칸씩 두 줄이에요 */
+.statRow {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin: 4px 0 10px;
+}
+
+.statBox {
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--lemon);
+  padding: 10px 10px 9px;
+  text-align: center;
+}
+
+.statBox__value {
+  margin: 0;
+  font-family: var(--font-px);
+  font-size: 19px;
+  line-height: 1.25;
+  word-break: keep-all;
+}
+
+.statBox__label {
+  margin: 5px 0 0;
+  font-family: var(--font-px);
+  font-size: 11px;
+}
+
+.statBox__sub {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--sub);
+  word-break: keep-all;
+}
+
+/* 마지막 테스트 시각 줄 */
+#reportWhen { margin: 0 0 4px; }
+
+/* ---------- 비율 막대 ---------- */
+/* 바탕은 핑크(몰랐어요), 채워지는 쪽은 민트(알았어요) */
+.bar {
+  height: 10px;
+  min-width: 40px;
+  border: 2px solid var(--line);
+  border-radius: 6px;
+  background: var(--pink);
+  overflow: hidden;
+}
+
+.bar__fill {
+  display: block;
+  height: 100%;
+  background: var(--mint);
+}
+
+/* ---------- 날짜별 ---------- */
+.dayList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.dayList li {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(184, 80, 110, .16);
+}
+
+.dayList li:last-child { border-bottom: 0; }
+
+.dayList__when {
+  font-family: var(--font-px);
+  font-size: 12px;
+}
+
+.dayList__tag {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+/* ---------- 곡별·단어장 카드 ---------- */
+.repList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.repCard {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  padding: 9px 11px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: var(--white);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 rgba(184, 80, 110, .25);
+  cursor: pointer;
+}
+
+.repCard:hover { background: var(--lemon); }
+
+.repCard:active {
+  box-shadow: 1px 1px 0 rgba(184, 80, 110, .25);
+  transform: translate(2px, 2px);
+}
+
+.repCard__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.repCard__title {
+  font-family: var(--font-px);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repCard__rate {
+  margin-left: auto;
+  font-family: var(--font-px);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.repCard__tag {
+  font-size: 11px;
+  color: var(--sub);
+}
+
+/* 아직 테스트해보지 않은 곡은 조금 연하게 */
+.repCard.is-untested .repCard__title,
+.repCard.is-untested .repCard__rate { color: var(--sub); }
+
+/* ---------- PC에서는 숫자 넷을 한 줄로 ---------- */
+@media (min-width: 768px) {
+  .statRow { grid-template-columns: repeat(4, 1fr); }
+  .statBox__value { font-size: 21px; }
+}
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .statBox { background: var(--panel); }
+html[data-theme="dark"] .repCard {
+  background: var(--panel);
+  box-shadow: 3px 3px 0 var(--shadowc);
+}
+html[data-theme="dark"] .repCard:hover { background: var(--lemon); }
+html[data-theme="dark"] .repCard:active { box-shadow: 1px 1px 0 var(--shadowc); }
+html[data-theme="dark"] .dayList li { border-bottom-color: var(--hair); }
+
+
+/* ==========================================================================
    넓은 PC 화면 (1100px 이상) — 왼쪽 곡 목록 + 오른쪽 가사 두 단
    PRD 화면 구성: "PC: 왼쪽에 목록을 두고, 곡을 누르면 오른쪽에 가사가 열려요"
    가사를 볼 때(html[data-pane="split"])만 두 단이 되고,

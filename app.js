@@ -6,7 +6,7 @@
    4단계: 내보내기·불러오기
    5단계: 단어 저장·단어장·줄 메모
    6단계: 후리가나 (한자 위 히라가나 읽기)
-   7단계: 셀프 테스트 (알았어요 / 몰랐어요)
+   7단계: 셀프 테스트 (알았어요 / 몰랐어요), 유튜브 연결 (듣기 전용)
    가사는 내 브라우저에만 저장돼요. 서버로 보내지 않아요.
    ========================================================================== */
 
@@ -14,9 +14,10 @@
 
 /* 저장소 키와 데이터 구조 번호 (PRD의 데이터 구조 그대로) */
 const STORAGE_KEY = 'utanote-data';
-/* 2 = 셀프 테스트 기록(줄·단어의 test, 최근 기록 tests)이 들어간 구조예요.
-   버전 1 백업 파일도 그대로 읽혀요 (없는 항목은 0부터 시작해요)            */
-const DATA_VERSION = 2;
+/* 3 = 곡의 youtubeId까지 들어간 구조예요.
+   (2 = 셀프 테스트 기록, 1 = 처음 구조)
+   옛 백업 파일도 그대로 읽혀요. 없는 항목은 비어 있는 값으로 시작해요     */
+const DATA_VERSION = 3;
 
 /* 고를 수 있는 글자 크기. 작게 ↔ 보통 ↔ 크게 순서예요 */
 const FONT_SIZES = ['small', 'medium', 'large'];
@@ -27,6 +28,14 @@ const TEST_DIRS = ['ko2ja', 'ja2ko', 'mix'];  // 해석→일본어 / 일본어�
 const TEST_COUNTS = [10, 20, 0];              // 0은 '전체'예요
 const TEST_HISTORY_MAX = 30;                  // 최근 기록은 30개까지만 들고 있어요
 const WEAK_LIST_MAX = 12;                     // '다시 볼 것'에 보여줄 개수
+
+/* ---- 유튜브 (노래를 듣는 용도로만 써요. 가사는 직접 붙여넣어요) ---- */
+/* 영상 ID는 알파벳·숫자·_·- 열한 글자예요 */
+const YT_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+/* 제목·썸네일을 알려주는 유튜브 공식 주소 (API 키가 필요 없어요) */
+const YT_OEMBED = 'https://www.youtube.com/oembed';
+/* 플레이어는 쿠키를 덜 쓰는 주소로 불러와요 */
+const YT_EMBED = 'https://www.youtube-nocookie.com/embed/';
 
 /* 테마에 맞는 폰 상단 바 색 (홈 화면에 추가했을 때 보여요) */
 const THEME_COLORS = { light: '#BFEDE6', dark: '#1A1620' };
@@ -197,8 +206,11 @@ function showView(name) {
     view.classList.toggle('is-active', view.id === 'view-' + name);
   });
 
-  // 가사 보기를 떠나면 단어 선택 막대도 치워요
-  if (name !== 'lyrics') hidePickBar();
+  // 가사 보기를 떠나면 단어 선택 막대도 치우고, 영상도 멈춰요
+  if (name !== 'lyrics') {
+    hidePickBar();
+    clearYtFrame();
+  }
 
   // 메뉴에서 지금 화면을 강조해요 (가사 보기는 곡 목록 쪽을 켜둬요)
   const navTarget = (name === 'lyrics') ? 'songs' : name;
@@ -351,6 +363,9 @@ function openSong(songId, focusIndex) {
   currentSongId = song.id;
   $('#lyTitle').textContent = song.title || '제목 없음';
   $('#lyArtist').textContent = song.artist || '';
+
+  // 유튜브 영상이 있으면 썸네일을 올려둬요 (누를 때 플레이어를 불러와요)
+  renderSongVideo(song);
 
   const box = $('#lyLines');
   box.innerHTML = '';
@@ -550,6 +565,7 @@ function resetEditor() {
   $('#btnSave').textContent = '저장';
   $('#editHint').hidden = true;
   updateCounters();
+  updateYtPreview();        // 영상 미리보기도 치워요
 }
 
 /* 있는 곡을 입력칸에 불러와서 '수정' 모드로 들어가요 */
@@ -565,6 +581,7 @@ function startEdit(songId) {
   const lines = song.lines || [];
   $('#fTitle').value = song.title || '';
   $('#fArtist').value = song.artist || '';
+  $('#fYoutube').value = song.youtubeId ? ytWatchUrl(song.youtubeId) : '';
   // 저장된 줄을 다시 줄바꿈으로 이어 붙여서 칸에 넣어요
   $('#fJa').value = lines.map((line) => line.ja || '').join('\n');
   $('#fKo').value = lines.map((line) => line.ko || '').join('\n');
@@ -583,6 +600,20 @@ function startEdit(songId) {
 /* 저장 버튼을 눌렀을 때 */
 function handleSubmit(event) {
   event.preventDefault();   // 새로고침을 막아요
+
+  // 유튜브 링크를 적었는데 알아보지 못했으면 먼저 알려줘요
+  const ytText = $('#fYoutube').value.trim();
+  if (ytText && !parseYoutubeId(ytText)) {
+    showModal(
+      '유튜브 링크를 알아보지 못했어요.\n링크 없이 저장할까요?',
+      {
+        okText: '링크 없이 저장',
+        cancelText: '고치기',
+        onOk: () => { $('#fYoutube').value = ''; updateYtPreview(); $('#btnSave').click(); }
+      }
+    );
+    return;
+  }
 
   const title = $('#fTitle').value.trim();
   const artist = $('#fArtist').value.trim();
@@ -635,6 +666,7 @@ function commitSong(title, artist, jaLines, koLines) {
 
     song.title = title;
     song.artist = artist;
+    song.youtubeId = parseYoutubeId($('#fYoutube').value);
     song.lines = pairLines(jaLines, koLines, song.lines); // 줄 메모는 이어받아요
     song.updatedAt = stamp;
 
@@ -655,6 +687,7 @@ function commitSong(title, artist, jaLines, koLines) {
     id: makeId('song'),
     title: title,
     artist: artist,
+    youtubeId: parseYoutubeId($('#fYoutube').value),   // 없으면 빈 문자열
     status: 'studying',              // 새 곡은 '공부 중'으로 시작해요
     createdAt: stamp,
     updatedAt: stamp,
@@ -911,6 +944,8 @@ function cleanSong(raw, usedIds) {
     id: uniqueId(String(raw.id || makeId('song')), usedIds),
     title: String(raw.title || '제목 없음'),
     artist: String(raw.artist || ''),
+    // 영상 ID 모양이 아니면 버려요 (이상한 값이 주소에 섞이지 않게)
+    youtubeId: YT_ID_RE.test(String(raw.youtubeId || '')) ? String(raw.youtubeId) : '',
     status: (raw.status === 'done') ? 'done' : 'studying',
     createdAt: String(raw.createdAt || nowStamp()),
     updatedAt: String(raw.updatedAt || nowStamp()),
@@ -2402,7 +2437,216 @@ function handleTestKeys(event) {
 
 
 /* ==========================================================================
-   16. 이벤트 연결 — 앱 시작
+   16. 유튜브 연결 — 노래를 듣는 용도로만 써요
+   · 가사는 지금처럼 내가 직접 붙여넣어요. 영상 자막에서 가져오지 않아요.
+   · 링크를 붙여넣으면 유튜브 공식 oEmbed로 제목·썸네일만 받아와요 (키 없음).
+   · 플레이어는 썸네일을 누를 때 넣어요 (곡을 열 때마다 받아오지 않게).
+   ========================================================================== */
+
+/* 곡 추가 화면에서 쓰는 임시 값들 */
+let ytEditInfo = null;     // 방금 받아온 { title, author }
+let ytFetchTimer = null;   // 글자를 치는 동안 기다리는 타이머
+let ytFetchSeq = 0;        // 늦게 도착한 답을 버리기 위한 번호
+
+/* 붙여넣은 글에서 영상 ID를 찾아요.
+   youtu.be/ID · watch?v=ID · embed/ID · shorts/ID · live/ID · ID 그대로      */
+function parseYoutubeId(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return '';
+
+  // ID만 붙여넣은 경우
+  if (YT_ID_RE.test(raw)) return raw;
+
+  let url;
+  try {
+    // 'https://'를 빼고 적어도 알아보게 해요
+    url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch (err) {
+    return '';
+  }
+
+  const host = url.hostname.replace(/^www\./i, '').toLowerCase();
+
+  // 짧은 주소: youtu.be/ID
+  if (host === 'youtu.be') {
+    const id = url.pathname.slice(1).split('/')[0];
+    return YT_ID_RE.test(id) ? id : '';
+  }
+
+  const known = ['youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtube-nocookie.com'];
+  if (!known.includes(host)) return '';
+
+  // watch?v=ID
+  const v = url.searchParams.get('v');
+  if (v && YT_ID_RE.test(v)) return v;
+
+  // embed/ID · shorts/ID · live/ID · v/ID
+  const found = url.pathname.match(/^\/(embed|shorts|live|v)\/([A-Za-z0-9_-]{11})/);
+  return found ? found[2] : '';
+}
+
+/* 영상 주소 (유튜브에서 열기 / 수정 화면에 되돌려 넣기) */
+function ytWatchUrl(id) {
+  return 'https://www.youtube.com/watch?v=' + id;
+}
+
+/* 썸네일 주소. size는 'mq'(320×180) 또는 'hq'(480×360) */
+function ytThumbUrl(id, size) {
+  return 'https://i.ytimg.com/vi/' + id + '/' + (size === 'hq' ? 'hqdefault' : 'mqdefault') + '.jpg';
+}
+
+/* 영상 제목과 채널 이름을 받아와요 (API 키가 필요 없는 공식 주소예요).
+   보내는 건 영상 주소뿐이에요. 가사는 보내지 않아요.                        */
+async function fetchYtInfo(id) {
+  const url = YT_OEMBED + '?format=json&url=' + encodeURIComponent(ytWatchUrl(id));
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('유튜브가 ' + res.status + '로 답했어요');
+
+  const json = await res.json();
+  return {
+    title: String(json.title || ''),
+    author: String(json.author_name || '')
+  };
+}
+
+/* 영상 제목에서 곡 제목만 뽑아봐요.
+   예) YOASOBI「群青」Official Music Video → 群青                            */
+function guessSongTitle(videoTitle) {
+  const text = String(videoTitle || '');
+
+  // 「」나 『』 안에 곡 제목이 들어 있는 경우가 많아요
+  const quoted = text.match(/[「『]([^」』]+)[」』]/);
+  if (quoted) return quoted[1].trim();
+
+  // 없으면 흔한 꼬리말만 떼요
+  return text
+    .replace(/\s*[([【][^)\]】]*(official|mv|music\s*video|audio|lyrics?|video|full)[^)\]】]*[)\]】]/gi, '')
+    .replace(/\s*[-–—/|]\s*(official\s*)?(music\s*)?(video|audio|mv|lyrics?)\s*$/gi, '')
+    .replace(/\s*official\s*(music\s*)?(video|audio)?\s*$/gi, '')
+    .trim() || text.trim();
+}
+
+/* 채널 이름에서 가수 이름만 */
+function guessArtist(author) {
+  return String(author || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\s+Official(\s*Channel)?$/i, '')
+    .trim();
+}
+
+/* ---------- 곡 추가·수정 화면의 미리보기 ---------- */
+
+/* 링크 칸이 바뀔 때마다 불러요 */
+function updateYtPreview() {
+  const text = $('#fYoutube').value;
+  const id = parseYoutubeId(text);
+  const box = $('#ytPreview');
+  const warn = $('#ytWarn');
+
+  clearTimeout(ytFetchTimer);
+  ytFetchSeq += 1;
+  ytEditInfo = null;
+  $('#btnYtUseTitle').hidden = true;
+
+  // 비어 있으면 아무것도 안 보여줘요 (링크는 안 넣어도 되니까요)
+  if (!text.trim()) {
+    box.hidden = true;
+    warn.hidden = true;
+    return;
+  }
+
+  if (!id) {
+    box.hidden = true;
+    warn.hidden = false;
+    warn.textContent = '유튜브 링크를 알아보지 못했어요. 영상 주소를 그대로 붙여넣어 주세요.';
+    return;
+  }
+
+  warn.hidden = true;
+  box.hidden = false;
+  $('#ytThumb').src = ytThumbUrl(id, 'mq');
+  $('#ytId').textContent = '영상 ID ' + id;
+  $('#ytTitle').textContent = '영상을 확인하고 있어요…';
+
+  // 글자를 다 치고 나서 한 번만 물어봐요
+  const seq = ytFetchSeq;
+  ytFetchTimer = setTimeout(async () => {
+    try {
+      const info = await fetchYtInfo(id);
+      if (seq !== ytFetchSeq) return;        // 그 사이에 링크가 바뀌었어요
+
+      ytEditInfo = info;
+      $('#ytTitle').textContent = info.title || '(제목 없음)';
+      $('#btnYtUseTitle').hidden = false;
+
+    } catch (err) {
+      if (seq !== ytFetchSeq) return;
+      console.warn('영상 정보를 받지 못했어요:', err);
+      // 못 받아도 링크는 그대로 저장돼요
+      $('#ytTitle').textContent = '영상 제목을 받지 못했어요 (비공개·지운 영상이거나 인터넷 문제예요)';
+    }
+  }, 500);
+}
+
+/* '제목·가수 넣기'를 누르면 두 칸을 채워요 */
+function useYtInfo() {
+  if (!ytEditInfo) return;
+
+  const title = guessSongTitle(ytEditInfo.title);
+  const artist = guessArtist(ytEditInfo.author);
+
+  if (title) $('#fTitle').value = title;
+  if (artist) $('#fArtist').value = artist;
+}
+
+/* ---------- 가사 보기 화면의 플레이어 ---------- */
+
+/* 곡을 열 때: 영상이 있으면 썸네일만 올려둬요 */
+function renderSongVideo(song) {
+  const box = $('#ytBox');
+  clearYtFrame();
+
+  const id = (song && YT_ID_RE.test(String(song.youtubeId || ''))) ? String(song.youtubeId) : '';
+  if (!id) {
+    box.hidden = true;
+    return;
+  }
+
+  box.hidden = false;
+  $('#btnYtPlay').dataset.ytId = id;
+  $('#ytBoxThumb').src = ytThumbUrl(id, 'hq');
+  $('#ytBoxThumb').alt = (song.title || '이 곡') + ' 영상';
+  $('#ytOpen').href = ytWatchUrl(id);
+}
+
+/* 썸네일을 누르면 그때 공식 플레이어를 넣어요 */
+function playSongVideo() {
+  const id = $('#btnYtPlay').dataset.ytId || '';
+  if (!YT_ID_RE.test(id)) return;
+  if ($('#ytFrame').firstChild) return;        // 이미 들어 있으면 그대로
+
+  const frame = document.createElement('iframe');
+  frame.src = YT_EMBED + id + '?autoplay=1&rel=0';
+  frame.title = '유튜브 영상';
+  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.allowFullscreen = true;
+
+  $('#ytFrame').append(frame);
+  $('#btnYtPlay').hidden = true;
+}
+
+/* 다른 화면으로 가거나 다른 곡을 열면 영상을 걷어내요 (소리가 계속 나지 않게) */
+function clearYtFrame() {
+  const frame = $('#ytFrame');
+  if (frame) frame.innerHTML = '';
+  const play = $('#btnYtPlay');
+  if (play) play.hidden = false;
+}
+
+
+/* ==========================================================================
+   17. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
@@ -2596,6 +2840,11 @@ function init() {
   // ---- 곡 추가·수정 ----
   $('#fJa').addEventListener('input', updateCounters);   // 줄 수를 실시간으로
   $('#fKo').addEventListener('input', updateCounters);
+  // 유튜브 링크를 적으면 영상 미리보기를 보여줘요
+  $('#fYoutube').addEventListener('input', updateYtPreview);
+  $('#btnYtUseTitle').addEventListener('click', useYtInfo);
+  // 가사 보기의 썸네일을 누르면 그때 플레이어를 넣어요
+  $('#btnYtPlay').addEventListener('click', playSongVideo);
   $('#songForm').addEventListener('submit', handleSubmit);
   $('#btnCancel').addEventListener('click', handleCancel);
 

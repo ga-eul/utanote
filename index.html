@@ -128,6 +128,30 @@
               </label>
             </div>
 
+            <!-- 유튜브 링크 (노래를 들으면서 가사를 따라가려고요. 안 넣어도 돼요) -->
+            <div class="ytField">
+              <label class="field">
+                <span class="field__label">유튜브 링크 (안 넣어도 돼요)</span>
+                <input class="input" id="fYoutube" type="url" inputmode="url"
+                  placeholder="예) https://youtu.be/Y4nEEZwckuU" autocomplete="off" />
+              </label>
+              <p class="fieldHelp">
+                붙여넣으면 유튜브에서 <strong>영상 제목과 썸네일만</strong> 받아와요.
+                가사와 해석은 어디에도 보내지 않아요.
+              </p>
+
+              <!-- 링크를 알아보면 여기에 영상 미리보기가 떠요 -->
+              <div class="ytPreview" id="ytPreview" hidden>
+                <img class="ytPreview__thumb" id="ytThumb" alt="" width="160" height="90" />
+                <div class="ytPreview__text">
+                  <p class="ytPreview__title" id="ytTitle"></p>
+                  <p class="ytPreview__id" id="ytId"></p>
+                </div>
+                <button class="btn" id="btnYtUseTitle" type="button" hidden>제목·가수 넣기</button>
+              </div>
+              <p class="warn" id="ytWarn" hidden></p>
+            </div>
+
             <!-- 가사 칸 2개: 폰은 위아래로, PC는 좌우로 나란히 놓여요 -->
             <div class="paneRow">
               <label class="field">
@@ -425,6 +449,20 @@
           <div class="songHead">
             <h2 class="songHead__title" id="lyTitle"></h2>
             <p class="songHead__artist" id="lyArtist"></p>
+          </div>
+
+          <!-- 유튜브: 썸네일을 누를 때 플레이어를 불러와요 (열 때마다 받지 않게) -->
+          <div class="ytBox" id="ytBox" hidden>
+            <button class="ytBox__play" id="btnYtPlay" type="button" aria-label="영상 재생">
+              <img class="ytBox__thumb" id="ytBoxThumb" alt="" />
+              <span class="ytBox__icon" aria-hidden="true">▶</span>
+            </button>
+            <!-- 누르면 이 안에 유튜브 공식 플레이어가 들어와요 -->
+            <div class="ytBox__frame" id="ytFrame"></div>
+            <p class="ytBox__note">
+              업로더가 막아둔 영상은 앱 안에서 재생되지 않아요.
+              <a class="ytBox__link" id="ytOpen" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">유튜브에서 열기</a>
+            </p>
           </div>
 
           <!-- 공부 도구 모음 -->

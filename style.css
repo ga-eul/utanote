@@ -1419,3 +1419,65 @@ html[data-theme="dark"] .ytBox__frame:not(:empty) { box-shadow: 3px 3px 0 var(--
 html[data-theme="dark"] .songBar { border-bottom-color: var(--rule); }
 html[data-theme="dark"] .songCard__hit { background: #3A3626; }
 html[data-theme="dark"] .noHit { background: var(--field); border-color: var(--rule); }
+
+/* ==========================================================================
+   백업 챙기기 — 알림 띠와 '마지막 백업' 줄
+   (클라우드를 안 쓰니 파일 백업이 유일한 보험이에요)
+   ========================================================================== */
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--lemon);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 var(--shadowc, rgba(184, 80, 110, .22));
+}
+.banner__msg {
+  flex: 1 1 200px;
+  margin: 0;
+  font-family: var(--font-px);
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--line);
+}
+.banner__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 설정 화면의 '마지막 백업' 줄 */
+.backupStat {
+  margin: 0 0 12px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--line);
+  opacity: .85;
+}
+.backupStat:empty { display: none; }
+/* 오래됐으면 눈에 띄게 */
+.backupStat.is-warn {
+  opacity: 1;
+  color: #D6245A;
+  background: #FFF0F4;
+  border: 2px dashed #D6245A;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+/* 불러오기 팝업은 적을 게 많아서 조금 넓고, 길면 스스로 넘겨요 */
+#modalBack .window--modal { max-width: 380px; }
+.modal__msg { max-height: 52vh; overflow-y: auto; }
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .banner {
+  background: var(--lemon);
+  box-shadow: 3px 3px 0 var(--shadowc);
+}
+html[data-theme="dark"] .backupStat.is-warn {
+  color: #FF93AC;
+  background: #3A1F2A;
+  border-color: #FF93AC;
+}

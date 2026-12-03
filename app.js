@@ -37,6 +37,14 @@ const YT_OEMBED = 'https://www.youtube.com/oembed';
 /* 플레이어는 쿠키를 덜 쓰는 주소로 불러와요 */
 const YT_EMBED = 'https://www.youtube-nocookie.com/embed/';
 
+/* ---- 백업 챙기기 ----
+   백업 기록은 '이 기기'의 사정이라 따로 둬요.
+   내보내기 파일(utanote-data)에는 들어가지 않아요.                        */
+const BACKUP_KEY = 'utanote-last-backup';
+const BACKUP_REMIND_DAYS = 7;    // 이만큼 지나고 바뀐 게 있으면 알려줘요
+const BACKUP_SNOOZE_DAYS = 3;    // '나중에'를 누르면 이만큼 조용히 있어요
+const BACKUP_MIN_SONGS = 3;      // 곡이 이보다 적으면 알리지 않아요
+
 /* 테마에 맞는 폰 상단 바 색 (홈 화면에 추가했을 때 보여요) */
 const THEME_COLORS = { light: '#BFEDE6', dark: '#1A1620' };
 
@@ -158,6 +166,8 @@ function loadData() {
 function saveData() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    // 바뀐 게 생겼으니 '마지막 백업' 표시도 다시 봐요
+    refreshBackupUI();
     return true;
   } catch (err) {
     // 저장 공간이 꽉 찼거나 사생활 보호 모드일 때 여기로 와요
@@ -992,6 +1002,178 @@ function setDataNote(text) {
   $('#dataNote').textContent = text || '';
 }
 
+/* ---------- 백업 챙기기 (클라우드를 쓰지 않으니 파일 백업이 유일한 보험이에요) ---------- */
+
+/* 이 기기의 백업 기록을 읽어요 */
+function loadBackupInfo() {
+  try {
+    const raw = localStorage.getItem(BACKUP_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    return {
+      at: String(parsed.at || ''),                  // 마지막으로 내보낸 때
+      hash: String(parsed.hash || ''),              // 그때 내용의 지문
+      songs: Number(parsed.songs) || 0,
+      words: Number(parsed.words) || 0,
+      snoozeUntil: String(parsed.snoozeUntil || '') // '나중에'를 누른 경우
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+function saveBackupInfo(info) {
+  try {
+    localStorage.setItem(BACKUP_KEY, JSON.stringify(info));
+  } catch (err) {
+    console.warn('백업 기록을 남기지 못했어요:', err);
+  }
+}
+
+/* 내용이 바뀌었는지만 보려고 쓰는 짧은 지문이에요.
+   다시 만들 수 없는 것만 넣어요 — 제목·가수·영상·가사 줄·메모·단어.
+   (테스트 ○✕나 '다 외움' 같은 건 빼요. 그것까지 세면 공부할 때마다 알림이 떠요)  */
+function dataFingerprint() {
+  const parts = [];
+
+  data.songs.forEach((song) => {
+    parts.push(song.id, song.title, song.artist, song.youtubeId || '');
+    (song.lines || []).forEach((line) => {
+      parts.push(line.ja || '', line.ko || '', line.memo || '');
+    });
+  });
+  data.words.forEach((word) => {
+    parts.push(word.id, word.word, word.reading || '', word.meaning || '');
+  });
+
+  // FNV-1a: 짧고 빠른 지문 만들기 (암호용이 아니라 '달라졌나'만 봐요)
+  const text = parts.join('\u0001');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = (hash + ((hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24))) >>> 0;
+  }
+  return hash.toString(16);
+}
+
+/* 그 시각에서 며칠이 지났는지 (읽을 수 없으면 아주 오래된 것으로 봐요) */
+function daysSince(stamp) {
+  const time = Date.parse(stamp);
+  if (!Number.isFinite(time)) return Infinity;
+  return (Date.now() - time) / 86400000;
+}
+
+/* 2026-12-03T21:40:00 → 12-03 21:40 */
+function shortStamp(stamp) {
+  return String(stamp || '').slice(5, 16).replace('T', ' ');
+}
+
+/* 오늘부터 며칠 뒤의 시각 */
+function stampAfterDays(days) {
+  const d = new Date(Date.now() + days * 86400000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` +
+         `T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/* 지금 상태를 '백업해 둔 상태'로 적어둬요 (내보내기·덮어쓰기 불러오기 뒤에) */
+function markBackedUp() {
+  saveBackupInfo({
+    at: nowStamp(),
+    hash: dataFingerprint(),
+    songs: data.songs.length,
+    words: data.words.length,
+    snoozeUntil: ''
+  });
+  refreshBackupUI();
+}
+
+/* 백업하라고 알려줄 때인지 봐요 */
+function shouldRemindBackup() {
+  // 곡이 몇 개 없을 때는 조용히 있어요
+  if (data.songs.length < BACKUP_MIN_SONGS) return false;
+
+  const info = loadBackupInfo();
+
+  // '나중에'를 누른 지 얼마 안 됐으면 조용히
+  if (info && info.snoozeUntil && Date.now() < Date.parse(info.snoozeUntil)) return false;
+
+  // 한 번도 백업한 적이 없으면 알려줘요
+  if (!info || !info.at) return true;
+
+  // 백업 뒤로 바뀐 게 없으면 알릴 것도 없어요
+  if (info.hash === dataFingerprint()) return false;
+
+  return daysSince(info.at) >= BACKUP_REMIND_DAYS;
+}
+
+/* 곡 목록 위의 알림 띠와 설정 화면의 '마지막 백업' 줄을 함께 갱신해요 */
+function refreshBackupUI() {
+  renderBackupStat();
+  renderBackupBanner();
+}
+
+/* 설정 화면: 마지막 백업이 언제였고, 그 뒤로 바뀐 게 있는지 */
+function renderBackupStat() {
+  const el = $('#backupStat');
+  if (!el) return;
+
+  const info = loadBackupInfo();
+
+  if (!info || !info.at) {
+    el.textContent = data.songs.length > 0
+      ? '아직 백업한 적이 없어요. 가사가 이 기기에만 있어요.'
+      : '';
+    el.classList.toggle('is-warn', data.songs.length >= BACKUP_MIN_SONGS);
+    return;
+  }
+
+  const days = Math.floor(daysSince(info.at));
+  const when = shortStamp(info.at) +
+    (days <= 0 ? ' (오늘)' : ` (${days}일 전)`);
+  const changed = (info.hash !== dataFingerprint());
+
+  el.textContent = '마지막 백업: ' + when +
+    (changed ? ' · 그 뒤로 바뀐 게 있어요' : ' · 그 뒤로 바뀐 게 없어요');
+  el.classList.toggle('is-warn', changed && days >= BACKUP_REMIND_DAYS);
+}
+
+/* 곡 목록 위의 알림 띠 */
+function renderBackupBanner() {
+  const banner = $('#backupBanner');
+  if (!banner) return;
+
+  if (!shouldRemindBackup()) {
+    banner.hidden = true;
+    return;
+  }
+
+  const info = loadBackupInfo();
+  banner.hidden = false;
+
+  $('#backupBannerMsg').textContent = (!info || !info.at)
+    ? `아직 한 번도 백업하지 않았어요. 곡 ${data.songs.length}개가 이 기기에만 있어요.`
+    : `마지막 백업은 ${Math.floor(daysSince(info.at))}일 전이고, 그 뒤로 바뀐 게 있어요.`;
+}
+
+/* '나중에'를 누르면 며칠 조용히 있어요 */
+function snoozeBackupReminder() {
+  const info = loadBackupInfo() || { at: '', hash: '', songs: 0, words: 0 };
+  info.snoozeUntil = stampAfterDays(BACKUP_SNOOZE_DAYS);
+  saveBackupInfo(info);
+  refreshBackupUI();
+}
+
+/* 곡 제목을 보기 좋게 늘어놔요. 예) 「群青」「Lemon」 외 3개 */
+function titleList(songs, max) {
+  const names = songs.slice(0, max).map((song) => '「' + (song.title || '제목 없음') + '」');
+  const rest = songs.length - names.length;
+  return names.join('') + (rest > 0 ? ` 외 ${rest}개` : '');
+}
+
 /* ---------- 내보내기: JSON 파일로 내려받아요 ---------- */
 function exportData() {
   try {
@@ -1013,6 +1195,8 @@ function exportData() {
     // 바로 지우면 내려받기가 끊기는 브라우저가 있어서 잠시 뒤에 정리해요
     setTimeout(() => URL.revokeObjectURL(url), 2000);
 
+    // 이때를 '마지막 백업'으로 적어둬요 (알림 띠도 사라져요)
+    markBackedUp();
     setDataNote(`내보냈어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`);
   } catch (err) {
     console.error('내보내기에 실패했어요:', err);
@@ -1208,11 +1392,38 @@ function askImportMode(parsed, fileName) {
     settings: cleanSettings(parsed.settings)
   };
 
+  // 합치면 무엇이 들어오고, 덮어쓰면 무엇이 사라지는지 미리 세어둬요
+  const haveIds = new Set(data.songs.map((song) => song.id));
+  const fileIds = new Set(songs.map((song) => song.id));
+
+  const comingSongs = songs.filter((song) => !haveIds.has(song.id));
+  const onlyHere = data.songs.filter((song) => !fileIds.has(song.id));
+
+  // 같은 곡인데 파일 쪽이 더 최근에 고쳐진 것 (합치기로는 안 바뀌어요)
+  const newerInFile = songs.filter((song) => {
+    const mine = findSong(song.id);
+    return mine && String(song.updatedAt).localeCompare(String(mine.updatedAt)) > 0;
+  });
+
+  const haveWordIds = new Set(data.words.map((word) => word.id));
+  const comingWords = words.filter((word) => !haveWordIds.has(word.id));
+
   let message =
     `${fileName}\n` +
-    `곡 ${songs.length}개 / 단어 ${words.length}개를 찾았어요.\n` +
-    `지금 이 기기에는 곡 ${data.songs.length}개가 있어요.\n\n` +
-    '어떻게 할까요?';
+    `파일: 곡 ${songs.length}개 / 단어 ${words.length}개\n` +
+    `이 기기: 곡 ${data.songs.length}개 / 단어 ${data.words.length}개\n\n` +
+    `[합치기] 새 곡 ${comingSongs.length}개` +
+    (comingWords.length > 0 ? ` · 새 단어 ${comingWords.length}개` : '') +
+    (comingSongs.length > 0 ? '\n' + titleList(comingSongs, 3) : '') + '\n';
+
+  if (newerInFile.length > 0) {
+    message += `같은 곡 ${newerInFile.length}개는 파일 쪽이 더 최근이지만 그대로 둬요\n`;
+  }
+
+  message += '\n' + (onlyHere.length > 0
+    ? `[덮어쓰기] 이 기기에만 있는 곡 ${onlyHere.length}개가 사라져요\n` +
+      titleList(onlyHere, 3)
+    : '[덮어쓰기] 이 기기의 곡은 모두 파일에도 있어요');
 
   // 앞으로 만들 새 구조로 저장된 파일이면 알려줘요
   if (Number(parsed.version) > DATA_VERSION) {
@@ -1231,9 +1442,16 @@ function askImportMode(parsed, fileName) {
 
 /* 덮어쓰기는 지금 데이터가 사라지니 한 번 더 물어봐요 */
 function confirmOverwrite(incoming) {
+  const fileIds = new Set(incoming.songs.map((song) => song.id));
+  const lost = data.songs.filter((song) => !fileIds.has(song.id));
+
   showModal(
     `지금 이 기기의 곡 ${data.songs.length}개를 모두 지우고\n` +
-    `파일의 곡 ${incoming.songs.length}개로 바꿀까요?\n되돌릴 수 없어요.`,
+    `파일의 곡 ${incoming.songs.length}개로 바꿀까요?\n` +
+    (lost.length > 0
+      ? `이 기기에만 있는 곡 ${lost.length}개가 사라져요:\n${titleList(lost, 5)}\n`
+      : '') +
+    '되돌릴 수 없어요.',
     {
       title: 'CONFIRM',
       okText: '덮어쓰기',
@@ -1298,6 +1516,11 @@ function importData(incoming, mode) {
     data = backup;
     return;
   }
+
+  // 덮어쓰기로 불러왔으면 지금 내용이 그 파일과 같아요 → '백업해 둔 상태'
+  // (합치기는 어느 파일과도 같지 않으니 그대로 둬요)
+  if (mode === 'overwrite') markBackedUp();
+  else refreshBackupUI();
 
   // 화면을 전부 새로 그려요 (보던 곡이 사라졌을 수 있어서 목록으로 가요)
   currentSongId = null;
@@ -2988,6 +3211,10 @@ function init() {
   $('#btnResultAgain').addEventListener('click', retrySameTest);
   $('#btnResultClose').addEventListener('click', backToTestSetup);
 
+  // ---- 백업 알림 띠 ----
+  $('#btnBackupNow').addEventListener('click', exportData);
+  $('#btnBackupLater').addEventListener('click', snoozeBackupReminder);
+
   // ---- 내보내기 · 불러오기 ----
   $('#btnExport').addEventListener('click', exportData);
   // 숨겨둔 파일 칸을 버튼으로 눌러줘요
@@ -3028,6 +3255,7 @@ function init() {
   renderWordList();
   setTestStage('setup');
   renderTestSetup();
+  refreshBackupUI();              // 마지막 백업 표시와 알림 띠
   resetEditor();
   showView('songs');
 }

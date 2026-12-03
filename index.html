@@ -87,6 +87,18 @@
 
         <div class="window__body">
 
+          <!-- 백업한 지 오래됐을 때만 뜨는 띠 (가사는 이 기기에만 있으니까요) -->
+          <div class="banner" id="backupBanner" hidden>
+            <p class="banner__msg" id="backupBannerMsg"></p>
+            <div class="banner__actions">
+              <button class="btn btn--primary" id="btnBackupNow" type="button">
+                <img class="px" src="assets/icon-save@2x.png" width="64" height="64" alt="" />
+                지금 내보내기
+              </button>
+              <button class="btn" id="btnBackupLater" type="button">나중에</button>
+            </div>
+          </div>
+
           <!-- 곡이 쌓였을 때 찾는 도구: 검색 + 상태 거르기 -->
           <div class="songBar" id="songTools" hidden>
             <label class="field field--inline">
@@ -450,6 +462,9 @@
               PC에서 내보낸 파일을 폰에서 불러오면 같은 곡을 이어서 볼 수 있어요.
               <strong>가사가 담긴 파일이라 깃허브에는 올리지 않아요.</strong>
             </p>
+            <!-- 마지막으로 내보낸 때와, 그 뒤로 바뀐 게 있는지 -->
+            <p class="backupStat" id="backupStat"></p>
+
             <div class="setActions">
               <button class="btn btn--primary" id="btnExport" type="button">
                 <img class="px" src="assets/icon-save@2x.png" width="64" height="64" alt="" />

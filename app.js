@@ -4143,6 +4143,42 @@ function driveFlushOnHide() {
   driveAutoRun();
 }
 
+/* 드라이브 칸의 버튼들을 연결해요.
+
+   화면(index.html)과 코드(app.js)의 짝이 안 맞을 수 있어요 —
+   브라우저가 옛 index.html을 캐시에 들고 있는데 새 app.js를 받아오면,
+   여기서 없는 버튼을 찾다가 init()이 통째로 멈춰요. 그러면 화면 전환도
+   안 되고 버튼도 다 죽어요. 그래서 칸이 있을 때만 연결하고,
+   없으면 앱의 나머지는 그대로 돌게 둬요.                                  */
+function wireDriveUI() {
+  if (!$('#btnDriveConnect')) {
+    console.warn('드라이브 칸이 이 화면에 없어요. 새로 고치면 보여요 (Ctrl+Shift+R).');
+    return;
+  }
+
+  $('#btnDriveConnect').addEventListener('click', driveConnect);
+  $('#btnDriveSync').addEventListener('click', () => driveSync(true));
+  $('#btnDriveUp').addEventListener('click', () => driveRun(driveUploadChecked, true));
+  $('#btnDriveDown').addEventListener('click', () => driveRun(() => driveDownloadAndImport(true), true));
+  $('#btnDriveOff').addEventListener('click', driveDisconnect);
+
+  $('#driveAutoSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) setDriveAuto(btn.dataset.driveauto === 'on');
+  });
+
+  // 클라이언트 ID 칸에서 엔터를 누르면 바로 연결해요
+  $('#driveClientId').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      driveConnect();
+    }
+  });
+
+  // 앱을 떠나기 전에 예약해 둔 올리기가 있으면 해봐요
+  document.addEventListener('visibilitychange', driveFlushOnHide);
+}
+
 /* 앱을 열 때 한 번 맞춰봐요.
    권한이 살아 있으면 조용히 되고, 아니면 상태줄만 바뀌어요                 */
 function driveSyncOnStart() {
@@ -4155,12 +4191,8 @@ function driveSyncOnStart() {
    19. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
-function init() {
-  // 저장된 데이터를 불러와요
-  data = loadData();
-  // 이 기기의 드라이브 설정도 읽어요 (내보내기 파일과는 따로예요)
-  driveConf = loadDriveConf();
-
+/* 버튼·키 연결을 한곳에 모아놨어요. init()에서 한 번만 불러요 */
+function wireEvents() {
   // 메뉴·버튼의 data-go="화면이름"을 눌렀을 때 화면을 바꿔요
   document.querySelectorAll('[data-go]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -4378,24 +4410,7 @@ function init() {
   $('#btnBackupLater').addEventListener('click', snoozeBackupReminder);
 
   // ---- 구글 드라이브로 자동 저장 (8단계) ----
-  $('#btnDriveConnect').addEventListener('click', driveConnect);
-  $('#btnDriveSync').addEventListener('click', () => driveSync(true));
-  $('#btnDriveUp').addEventListener('click', () => driveRun(driveUploadChecked, true));
-  $('#btnDriveDown').addEventListener('click', () => driveRun(() => driveDownloadAndImport(true), true));
-  $('#btnDriveOff').addEventListener('click', driveDisconnect);
-  $('#driveAutoSeg').addEventListener('click', (event) => {
-    const btn = event.target.closest('.segBtn');
-    if (btn) setDriveAuto(btn.dataset.driveauto === 'on');
-  });
-  // 클라이언트 ID 칸에서 엔터를 누르면 바로 연결해요
-  $('#driveClientId').addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      driveConnect();
-    }
-  });
-  // 앱을 떠나기 전에 예약해 둔 올리기가 있으면 해봐요
-  document.addEventListener('visibilitychange', driveFlushOnHide);
+  wireDriveUI();
 
   // ---- 내보내기 · 불러오기 ----
   $('#btnExport').addEventListener('click', exportData);
@@ -4429,6 +4444,26 @@ function init() {
     else if (!$('#memoBack').hidden) closeMemo();
     else if (!$('#pickBar').hidden) hidePickBar();
   });
+}
+
+
+function init() {
+  // 저장된 데이터를 불러와요
+  data = loadData();
+  // 이 기기의 드라이브 설정도 읽어요 (내보내기 파일과는 따로예요)
+  driveConf = loadDriveConf();
+
+  /* 버튼 연결을 따로 떼어놨어요.
+     한 군데가 막혀도 — 브라우저가 옛 index.html을 캐시에 들고 있어서
+     코드가 찾는 버튼이 화면에 없을 때처럼 — 앱이 통째로 멈추지 않게요.
+     적어도 곡 목록과 화면 전환은 돌아가야 하니까요.                      */
+  let wiringFailed = false;
+  try {
+    wireEvents();
+  } catch (err) {
+    console.error('버튼을 연결하다 막혔어요:', err);
+    wiringFailed = true;
+  }
 
   // 첫 화면 그리기 (저장된 테마·글자 크기를 먼저 입혀요)
   applySettings();
@@ -4440,12 +4475,22 @@ function init() {
   refreshBackupUI();              // 마지막 백업 표시와 알림 띠
 
   // 드라이브 칸 (연결돼 있고 자동 올리기가 켜져 있으면 열 때 한 번 맞춰봐요)
-  $('#driveClientId').value = driveConf.clientId;
+  const driveIdInput = $('#driveClientId');
+  if (driveIdInput) driveIdInput.value = driveConf.clientId;
   renderDriveUI();
   driveSyncOnStart();
 
   resetEditor();
   showView('songs');
+
+  // 버튼 연결이 막혔으면 왜 그런지 알려줘요 (대개 옛 화면이 캐시에 남은 거예요)
+  if (wiringFailed) {
+    showModal(
+      '화면이 옛 것이라 버튼 일부가 연결되지 않았어요.\n' +
+      '한 번 세게 새로 고쳐주세요. (PC: Ctrl+Shift+R)',
+      { title: 'ERROR' }
+    );
+  }
 }
 
 // HTML이 다 읽힌 뒤에 시작해요

@@ -1722,3 +1722,57 @@ html[data-theme="dark"] .dayList li { border-bottom-color: var(--hair); }
 /* 다크 모드에서도 지금 보고 있는 곡은 민트로 (앞의 다크 규칙보다 뒤에 둬요) */
 html[data-theme="dark"] .songCard.is-open,
 html[data-theme="dark"] .songCard.is-open:hover { background: var(--mint); }
+
+
+/* ==========================================================================
+   8단계 — 구글 드라이브로 자동 저장
+   ========================================================================== */
+
+/* 자동으로 올리기 칸: 위 버튼들과 조금 떼어놔요 */
+.driveAuto { margin-top: 14px; }
+
+/* 클라이언트 ID 칸은 글자가 길어서 조금 작게 보여줘요 */
+#driveClientId {
+  font-family: var(--font-px);
+  font-size: 11px;
+}
+
+/* 처음 한 번만 보는 안내. 접어뒀다가 눌러서 펼쳐요 */
+.driveHelp {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: var(--field, #FFF8FB);
+  border: 2px dashed var(--line);
+  border-radius: 8px;
+}
+.driveHelp__sum {
+  font-family: var(--font-px);
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--line);
+  cursor: pointer;
+}
+.driveHelp[open] .driveHelp__sum { margin-bottom: 8px; }
+
+.driveHelp__list {
+  margin: 0 0 8px;
+  padding-left: 1.3em;
+  font-size: .82rem;
+  line-height: 1.9;
+  color: var(--sub);
+}
+.driveHelp__list strong { color: var(--line); font-weight: 700; }
+.driveHelp__list a { color: var(--line); }
+.driveHelp__list code {
+  font-family: var(--font-px);
+  font-size: 10px;
+  padding: 1px 4px;
+  background: var(--white);
+  border: 2px solid var(--rule, rgba(184, 80, 110, .3));
+  border-radius: 5px;
+  word-break: break-all;
+}
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .driveHelp { background: var(--field); }
+html[data-theme="dark"] .driveHelp__list code { background: var(--field); }

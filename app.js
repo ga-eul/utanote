@@ -8,7 +8,9 @@
    6단계: 후리가나 (한자 위 히라가나 읽기)
    7단계: 셀프 테스트 (알았어요 / 몰랐어요), 유튜브 연결 (듣기 전용),
           공부 기록 모아보기 (쌓인 ○·✕를 한자리에서 읽기)
-   가사는 내 브라우저에만 저장돼요. 서버로 보내지 않아요.
+   8단계: 구글 드라이브로 자동 저장 (JSON 파일을 들고 다니지 않게)
+   가사는 내 브라우저에만 저장돼요. 드라이브를 연결하면 내 드라이브 계정에도
+   올라가요 (연결하지 않으면 아무 데도 보내지 않아요).
    ========================================================================== */
 
 'use strict';
@@ -45,6 +47,23 @@ const BACKUP_KEY = 'utanote-last-backup';
 const BACKUP_REMIND_DAYS = 7;    // 이만큼 지나고 바뀐 게 있으면 알려줘요
 const BACKUP_SNOOZE_DAYS = 3;    // '나중에'를 누르면 이만큼 조용히 있어요
 const BACKUP_MIN_SONGS = 3;      // 곡이 이보다 적으면 알리지 않아요
+
+/* ---- 구글 드라이브로 자동 저장 (8단계) ----
+   드라이브 설정도 '이 기기'의 사정이라 따로 둬요.
+   내보내기 파일(utanote-data)에는 들어가지 않아요.                        */
+const DRIVE_KEY = 'utanote-drive';
+/* 구글 로그인 창 (드라이브를 연결할 때만 받아와요) */
+const GIS_URL = 'https://accounts.google.com/gsi/client';
+/* '앱 전용 숨은 폴더'만 다루는 권한이에요.
+   드라이브의 다른 파일은 볼 수도 없어요                                   */
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const DRIVE_FILE_NAME = 'utanote-data.json';
+const DRIVE_FILES_API = 'https://www.googleapis.com/drive/v3/files';
+const DRIVE_UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
+const DRIVE_AUTO_DELAY = 8000;      // 마지막 변경 뒤 이만큼 조용하면 혼자 올려요
+const DRIVE_AUTH_TIMEOUT = 120000;  // 구글 창을 이만큼 기다려요
+/* 클라이언트 ID 모양 (잘못 붙여넣었을 때 미리 알려주려고 봐요) */
+const DRIVE_ID_RE = /^[0-9A-Za-z._-]+\.apps\.googleusercontent\.com$/;
 
 /* 테마에 맞는 폰 상단 바 색 (홈 화면에 추가했을 때 보여요) */
 const THEME_COLORS = { light: '#BFEDE6', dark: '#1A1620' };
@@ -124,6 +143,16 @@ let memoTarget = null;
 /* 단어 선택 막대를 잠시 뒤에 숨기려고 쓰는 타이머 */
 let pickHideTimer = null;
 
+/* ---- 구글 드라이브 ---- */
+let driveConf = null;          // 이 기기의 드라이브 설정 (localStorage)
+let driveToken = '';           // 접근 권한. 메모리에만 두고 저장하지 않아요
+let driveTokenUntil = 0;       // 그 권한이 언제까지 쓸 수 있는지
+let driveClient = null;        // 구글 로그인 창을 띄우는 쪽
+let driveClientFor = '';       // 그 창을 어느 클라이언트 ID로 만들었는지
+let drivePending = null;       // 권한을 기다리는 중인 약속
+let driveBusy = false;         // 지금 드라이브와 이야기하는 중인지
+let driveAutoTimer = null;     // '자동으로 올리기'를 잠시 뒤에 하려고 쓰는 타이머
+
 /* ---- 후리가나 ---- */
 let kuroshiroInstance = null;   // 준비된 변환기
 let furiganaReady = false;      // 사전까지 다 준비됐는지
@@ -169,6 +198,9 @@ function saveData() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     // 바뀐 게 생겼으니 '마지막 백업' 표시도 다시 봐요
     refreshBackupUI();
+    // 드라이브 '자동으로 올리기'가 켜져 있으면 잠시 뒤에 올려요 (8단계)
+    driveAutoQueue();
+    renderDriveStat();
     return true;
   } catch (err) {
     // 저장 공간이 꽉 찼거나 사생활 보호 모드일 때 여기로 와요
@@ -1372,8 +1404,10 @@ function handleFilePick(event) {
   reader.readAsText(file);
 }
 
-/* 덮어쓰기 / 합치기를 골라요 */
-function askImportMode(parsed, fileName) {
+/* 덮어쓰기 / 합치기를 골라요.
+   onDone이 있으면 불러온 뒤에 'merge' 또는 'overwrite'를 알려줘요
+   (드라이브에서 내려받았을 때 쓰여요)                                      */
+function askImportMode(parsed, fileName, onDone) {
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.songs)) {
     showModal('우타노트 백업 파일이 아닌 것 같아요.\n곡 목록을 찾을 수 없어요.');
     return;
@@ -1449,13 +1483,16 @@ function askImportMode(parsed, fileName) {
     okText: '합치기',                 // 기본은 안전한 '합치기'
     altText: '덮어쓰기',
     cancelText: '취소',
-    onOk: () => importData(incoming, 'merge'),
-    onAlt: () => confirmOverwrite(incoming)
+    onOk: () => {
+      importData(incoming, 'merge');
+      if (onDone) onDone('merge');
+    },
+    onAlt: () => confirmOverwrite(incoming, onDone)
   });
 }
 
 /* 덮어쓰기는 지금 데이터가 사라지니 한 번 더 물어봐요 */
-function confirmOverwrite(incoming) {
+function confirmOverwrite(incoming, onDone) {
   const fileIds = new Set(incoming.songs.map((song) => song.id));
   const lost = data.songs.filter((song) => !fileIds.has(song.id));
 
@@ -1470,7 +1507,10 @@ function confirmOverwrite(incoming) {
       title: 'CONFIRM',
       okText: '덮어쓰기',
       cancelText: '그대로 두기',
-      onOk: () => importData(incoming, 'overwrite')
+      onOk: () => {
+        importData(incoming, 'overwrite');
+        if (onDone) onDone('overwrite');
+      }
     }
   );
 }
@@ -3397,12 +3437,729 @@ function renderReportLog() {
 
 
 /* ==========================================================================
-   18. 이벤트 연결 — 앱 시작
+   18. 구글 드라이브로 자동 저장 (8단계)
+   내 드라이브의 '앱 전용 숨은 폴더'에 백업 파일 하나를 두고
+   폰과 PC가 그 파일을 같이 써요. JSON 파일을 들고 다니지 않아도 돼요.
+
+   - 받는 권한은 앱 전용 폴더뿐이에요 (드라이브의 다른 파일은 볼 수 없어요)
+   - 접근 권한(토큰)은 메모리에만 두고 저장하지 않아요. 한 시간쯤 살아 있어요
+   - 클라이언트 ID는 이 기기에만 저장돼요. 내보내기 파일에는 안 들어가요
+   - 가사가 내 드라이브 계정으로 올라가요 (PRD 원칙 3에서 한 걸음 나가는 부분)
+   ========================================================================== */
+
+/* 드라이브를 쓰지 않을 때의 기본 모양 */
+function emptyDriveConf() {
+  return {
+    clientId: '',      // 내 구글 클라우드에서 만든 클라이언트 ID
+    linked: false,     // 한 번이라도 권한을 받은 적이 있는지
+    auto: false,       // 고칠 때마다 혼자 올릴지
+    fileId: '',        // 드라이브에 있는 백업 파일 id
+    syncedAt: '',      // 마지막으로 맞춘 때
+    syncedHash: '',    // 그때 내용의 지문 (바뀐 게 있는지 보려고)
+    remoteAt: ''       // 그때 드라이브 파일의 수정 시각 (다른 기기가 올렸는지 보려고)
+  };
+}
+
+function loadDriveConf() {
+  try {
+    const raw = localStorage.getItem(DRIVE_KEY);
+    if (!raw) return emptyDriveConf();
+
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return emptyDriveConf();
+
+    return {
+      clientId: String(parsed.clientId || ''),
+      linked: parsed.linked === true,
+      auto: parsed.auto === true,
+      fileId: String(parsed.fileId || ''),
+      syncedAt: String(parsed.syncedAt || ''),
+      syncedHash: String(parsed.syncedHash || ''),
+      remoteAt: String(parsed.remoteAt || '')
+    };
+  } catch (err) {
+    return emptyDriveConf();
+  }
+}
+
+function saveDriveConf() {
+  try {
+    localStorage.setItem(DRIVE_KEY, JSON.stringify(driveConf));
+  } catch (err) {
+    console.warn('드라이브 설정을 남기지 못했어요:', err);
+  }
+}
+
+/* 드라이브를 쓸 수 있는 상태인지 */
+function driveReady() {
+  return !!(driveConf && driveConf.clientId && driveConf.linked);
+}
+
+/* 설정 화면 드라이브 칸 아래에 결과를 짧게 알려줘요 */
+function setDriveNote(text) {
+  const el = $('#driveNote');
+  if (el) el.textContent = text || '';
+}
+
+/* 이 기기에서 고친 것이 아직 드라이브에 안 올라갔는지 */
+function driveHasLocalChanges() {
+  // 아무것도 없는 기기는 '고친 것'으로 보지 않아요 (새 폰에서 내려받기만 하게)
+  if (data.songs.length === 0 && data.words.length === 0) return false;
+  return driveConf.syncedHash !== dataFingerprint();
+}
+
+/* 설정 화면의 버튼·상태줄을 지금 상태에 맞춰요 */
+function renderDriveUI() {
+  const idField = $('#driveIdField');
+  if (!idField) return;                     // 아직 화면이 없을 때
+
+  const linked = driveReady();
+
+  idField.hidden = linked;
+  $('#btnDriveConnect').hidden = linked;
+  $('#btnDriveConnect').textContent = driveConf.clientId
+    ? '드라이브 다시 연결하기'
+    : '드라이브 연결하기';
+
+  ['#btnDriveSync', '#btnDriveUp', '#btnDriveDown', '#btnDriveOff'].forEach((sel) => {
+    $(sel).hidden = !linked;
+  });
+  $('#driveAutoBox').hidden = !linked;
+
+  // 드라이브와 이야기하는 중에는 버튼을 잠가둬요
+  ['#btnDriveConnect', '#btnDriveSync', '#btnDriveUp',
+   '#btnDriveDown', '#btnDriveOff'].forEach((sel) => {
+    $(sel).disabled = driveBusy;
+  });
+
+  // 자동으로 올리기 켜짐/꺼짐 표시
+  document.querySelectorAll('#driveAutoSeg .segBtn').forEach((btn) => {
+    const isThis = (btn.dataset.driveauto === (driveConf.auto ? 'on' : 'off'));
+    btn.classList.toggle('is-on', isThis);
+    btn.setAttribute('aria-pressed', String(isThis));
+  });
+
+  renderDriveStat();
+}
+
+/* 마지막으로 맞춘 때와, 그 뒤로 바뀐 게 있는지 */
+function renderDriveStat() {
+  const el = $('#driveStat');
+  if (!el) return;
+
+  if (!driveReady()) {
+    el.textContent = driveConf.clientId
+      ? '연결이 끊겨 있어요. 다시 연결하면 이어서 쓸 수 있어요.'
+      : '아직 드라이브와 잇지 않았어요. 지금은 JSON 파일로만 옮길 수 있어요.';
+    el.classList.remove('is-warn');
+    return;
+  }
+
+  if (!driveConf.syncedAt) {
+    el.textContent = '이어졌어요. 아직 드라이브에 올린 적은 없어요.';
+    el.classList.toggle('is-warn', data.songs.length > 0);
+    return;
+  }
+
+  const days = Math.floor(daysSince(driveConf.syncedAt));
+  const when = shortStamp(driveConf.syncedAt) + (days <= 0 ? ' (오늘)' : ` (${days}일 전)`);
+  const changed = driveHasLocalChanges();
+
+  el.textContent = '드라이브와 맞춘 때: ' + when +
+    (changed ? ' · 그 뒤로 바뀐 게 있어요' : ' · 맞춰져 있어요') +
+    (driveConf.auto ? ' · 자동 올리기 켜짐' : '');
+  el.classList.toggle('is-warn', changed);
+}
+
+/* 막혔을 때 알려줘요. quiet이면 팝업 없이 상태줄로만 */
+function driveFail(err, quiet) {
+  const msg = (err && err.message) ? err.message : '드라이브와 이야기하지 못했어요.';
+  console.warn('드라이브:', err);
+  setDriveNote(msg);
+  if (!quiet) showModal(msg, { title: 'DRIVE' });
+}
+
+
+/* ---------- 권한 받기 (구글 로그인) ---------- */
+
+/* 구글 로그인 창을 불러와요 (연결할 때 한 번만 받아와요) */
+async function ensureGis() {
+  const has = () => !!(window.google && window.google.accounts && window.google.accounts.oauth2);
+  if (has()) return;
+
+  await loadScript(GIS_URL);
+  if (!has()) throw new Error('구글 로그인 창을 불러오지 못했어요.\n인터넷 연결을 확인해 주세요.');
+}
+
+/* 구글이 알려주는 막힘을 사람 말로 */
+function driveAuthMessage(err) {
+  const type = (err && err.type) ? err.type : '';
+  if (type === 'popup_closed') return '구글 창을 닫으셨어요. 다시 눌러주세요.';
+  if (type === 'popup_failed_to_open') {
+    return '구글 창이 열리지 않았어요.\n브라우저가 팝업을 막았는지 확인해 주세요.';
+  }
+  return '구글에서 권한을 받지 못했어요.\n클라이언트 ID와 승인된 원본 주소를 확인해 주세요.';
+}
+
+/* 접근 권한을 받아와요. 살아 있으면 그걸 그대로 써요.
+   interactive가 false면 '이미 허락한 적 있을 때만' 조용히 받아요            */
+async function driveAuth(interactive) {
+  // 1분 남았으면 새로 받아요 (일 하다가 끊기지 않게)
+  if (driveToken && Date.now() < driveTokenUntil - 60000) return driveToken;
+
+  if (location.protocol === 'file:') {
+    throw new Error('파일로 직접 연 화면(file://)에서는 구글이 막아요.\n' +
+                    '배포된 주소에서 써주세요.');
+  }
+
+  await ensureGis();
+
+  return new Promise((resolve, reject) => {
+    // 클라이언트 ID가 바뀌었으면 창을 새로 만들어요
+    if (!driveClient || driveClientFor !== driveConf.clientId) {
+      driveClientFor = driveConf.clientId;
+      driveClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: driveConf.clientId,
+        scope: DRIVE_SCOPE,
+        callback: (resp) => {
+          if (resp && resp.access_token) {
+            driveToken = resp.access_token;
+            driveTokenUntil = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+            driveSettle(null, driveToken);
+          } else {
+            driveSettle(new Error('구글에서 권한을 받지 못했어요.'));
+          }
+        },
+        error_callback: (err) => driveSettle(new Error(driveAuthMessage(err)))
+      });
+    }
+
+    // 답이 영영 안 오면 버튼이 잠긴 채로 남으니 기다리는 시간을 둬요
+    const timer = setTimeout(() => {
+      driveSettle(new Error('구글 쪽에서 답이 없어요. 다시 눌러주세요.'));
+    }, DRIVE_AUTH_TIMEOUT);
+
+    drivePending = {
+      done: false,
+      ok: (token) => { clearTimeout(timer); resolve(token); },
+      no: (err) => { clearTimeout(timer); reject(err); }
+    };
+
+    try {
+      // prompt: '' 는 '이미 허락한 적 있으면 조용히'라는 뜻이에요
+      driveClient.requestAccessToken(interactive ? {} : { prompt: '' });
+    } catch (err) {
+      driveSettle(err);
+    }
+  });
+}
+
+/* 기다리던 약속을 한 번만 끝내요 (구글이 두 번 부르는 경우가 있어요) */
+function driveSettle(err, token) {
+  const pending = drivePending;
+  drivePending = null;
+  if (!pending || pending.done) return;
+  pending.done = true;
+  if (err) pending.no(err);
+  else pending.ok(token);
+}
+
+
+/* ---------- 드라이브와 이야기하기 ---------- */
+
+function driveSend(url, options, token) {
+  const opt = options || {};
+  return fetch(url, {
+    method: opt.method || 'GET',
+    headers: Object.assign({ Authorization: 'Bearer ' + token }, opt.headers || {}),
+    body: opt.body
+  });
+}
+
+/* 막힌 이유를 사람 말로 */
+async function driveErrorText(res) {
+  let detail = '';
+  try {
+    const body = await res.json();
+    detail = (body && body.error && body.error.message) ? '\n' + body.error.message : '';
+  } catch (err) {
+    detail = '';
+  }
+  if (res.status === 403) {
+    return '드라이브가 거절했어요.\nGoogle Drive API가 켜져 있는지 확인해 주세요.' + detail;
+  }
+  if (res.status === 404) return '드라이브에서 그 파일을 찾지 못했어요.' + detail;
+  return `드라이브와 이야기하다 막혔어요 (${res.status})` + detail;
+}
+
+/* 권한을 챙겨서 드라이브에 말을 걸어요. 권한이 만료됐으면 한 번 다시 받아요 */
+async function driveFetch(url, options, interactive) {
+  const wantPopup = (interactive !== false);
+
+  let token = await driveAuth(wantPopup);
+  let res = await driveSend(url, options, token);
+
+  if (res.status === 401) {
+    driveToken = '';
+    driveTokenUntil = 0;
+    token = await driveAuth(wantPopup);
+    res = await driveSend(url, options, token);
+  }
+
+  if (!res.ok) {
+    const err = new Error(await driveErrorText(res));
+    err.status = res.status;          // 404(파일 없음)와 나머지를 가려내려고 달아둬요
+    throw err;
+  }
+  return res;
+}
+
+/* 앱 전용 폴더에서 백업 파일을 찾아요 */
+async function driveFindFile(interactive) {
+  const params = new URLSearchParams({
+    spaces: 'appDataFolder',
+    q: `name = '${DRIVE_FILE_NAME}' and trashed = false`,
+    fields: 'files(id,modifiedTime,size)',
+    orderBy: 'modifiedTime desc',
+    pageSize: '5'
+  });
+
+  const res = await driveFetch(DRIVE_FILES_API + '?' + params.toString(), null, interactive);
+  const body = await res.json();
+  const file = (body.files || [])[0] || null;
+
+  if (file && file.id !== driveConf.fileId) {
+    driveConf.fileId = file.id;
+    saveDriveConf();
+  }
+  return file;
+}
+
+/* 드라이브 파일의 지금 상태 (수정 시각을 보려고) */
+async function driveFileInfo(interactive) {
+  if (driveConf.fileId) {
+    try {
+      const res = await driveFetch(
+        `${DRIVE_FILES_API}/${driveConf.fileId}?fields=id,modifiedTime,size`,
+        null, interactive
+      );
+      return await res.json();
+    } catch (err) {
+      // 파일이 없어졌을 때만 다시 찾아요.
+      // 인터넷이 끊겼거나 권한 문제면 그대로 알려줘요 (엉뚱하게 새 파일을 만들지 않게)
+      if (err.status !== 404) throw err;
+      driveConf.fileId = '';
+      saveDriveConf();
+    }
+  }
+  return driveFindFile(interactive);
+}
+
+/* 지금 데이터를 드라이브에 올려요 */
+async function driveUpload(interactive) {
+  const json = JSON.stringify(data, null, 2);
+  let res;
+
+  if (driveConf.fileId) {
+    // 이미 있는 파일 덮어쓰기
+    try {
+      res = await driveFetch(
+        `${DRIVE_UPLOAD_API}/${driveConf.fileId}?uploadType=media&fields=id,modifiedTime`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: json },
+        interactive
+      );
+    } catch (err) {
+      // 그 파일이 없어졌을 때만 새로 만들어요.
+      // 다른 이유(인터넷·권한)로 막힌 거면 여기서 멈춰요 —
+      // 그냥 새로 만들면 드라이브에 파일이 두 개가 되어 내용이 갈라져요
+      if (err.status !== 404) throw err;
+      driveConf.fileId = '';
+      saveDriveConf();
+      res = null;
+    }
+  }
+
+  if (!res) {
+    // 처음 올리기: 파일 설명과 내용을 한 번에 보내요
+    const boundary = 'utanote-' + Date.now();
+    const meta = {
+      name: DRIVE_FILE_NAME,
+      parents: ['appDataFolder'],
+      mimeType: 'application/json'
+    };
+    const body =
+      `--${boundary}\r\n` +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      JSON.stringify(meta) + '\r\n' +
+      `--${boundary}\r\n` +
+      'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
+      json + '\r\n' +
+      `--${boundary}--`;
+
+    res = await driveFetch(
+      `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,modifiedTime`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'multipart/related; boundary=' + boundary },
+        body: body
+      },
+      interactive
+    );
+  }
+
+  const info = await res.json();
+
+  driveConf.fileId = String(info.id || driveConf.fileId);
+  driveConf.remoteAt = String(info.modifiedTime || '');
+  driveConf.syncedAt = nowStamp();
+  driveConf.syncedHash = dataFingerprint();
+  saveDriveConf();
+
+  // 드라이브에 올라갔으니 이것도 백업이에요 (알림 띠가 사라져요)
+  markBackedUp();
+  renderDriveUI();
+  return info;
+}
+
+/* 드라이브의 백업 파일을 읽어와요 */
+async function driveDownload(interactive) {
+  const file = await driveFileInfo(interactive);
+  if (!file || !file.id) throw new Error('드라이브에 아직 올린 파일이 없어요.');
+
+  const res = await driveFetch(
+    `${DRIVE_FILES_API}/${file.id}?alt=media`, null, interactive
+  );
+  const text = await res.text();
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new Error('드라이브의 파일을 읽지 못했어요.\n우타노트 백업 파일이 아닌 것 같아요.');
+  }
+
+  driveConf.remoteAt = String(file.modifiedTime || '');
+  saveDriveConf();
+  return parsed;
+}
+
+/* 내려받아서 불러오기 창을 띄워요 (합치기 / 덮어쓰기는 늘 내가 골라요) */
+async function driveDownloadAndImport(interactive) {
+  const parsed = await driveDownload(interactive);
+
+  askImportMode(parsed, '드라이브 백업', (mode) => {
+    if (mode === 'overwrite') {
+      // 지금 내용이 드라이브 파일과 똑같아요 → 맞춰진 상태
+      driveConf.syncedAt = nowStamp();
+      driveConf.syncedHash = dataFingerprint();
+      saveDriveConf();
+      setDriveNote('드라이브 내용으로 맞췄어요.');
+    } else {
+      // 합치기는 드라이브에 없는 내용이 생긴 거라 '아직 안 올라간 상태'로 둬요
+      setDriveNote('합쳤어요. 합친 결과를 「올리기」로 올려주세요.' +
+                   (driveConf.auto ? ' (자동 올리기가 켜져 있으니 잠시 뒤 혼자 올라가요)' : ''));
+    }
+    renderDriveUI();
+  });
+}
+
+
+/* ---------- 버튼들 ---------- */
+
+/* 처음 연결하기 */
+async function driveConnect() {
+  const id = $('#driveClientId').value.trim();
+
+  if (!DRIVE_ID_RE.test(id)) {
+    showModal(
+      '클라이언트 ID 모양이 달라요.\n' +
+      '...apps.googleusercontent.com 으로 끝나는 값을 붙여넣어 주세요.\n' +
+      '(아래 「클라이언트 ID 만드는 방법」을 펼쳐보세요)',
+      { title: 'DRIVE' }
+    );
+    return;
+  }
+
+  if (location.protocol === 'file:') {
+    showModal(
+      '파일로 직접 연 화면(file://)에서는 구글이 막아요.\n' +
+      '배포된 주소(https://ga-eul.github.io/utanote/)에서 연결해 주세요.',
+      { title: 'DRIVE' }
+    );
+    return;
+  }
+
+  driveConf.clientId = id;
+  driveConf.linked = false;
+  saveDriveConf();
+
+  driveBusy = true;
+  renderDriveUI();
+  setDriveNote('구글에 물어보고 있어요…');
+
+  try {
+    await driveAuth(true);
+    driveConf.linked = true;
+    saveDriveConf();
+    setDriveNote('이어졌어요. 드라이브를 보고 있어요…');
+
+    driveBusy = false;
+    await driveSync(true);
+  } catch (err) {
+    driveConf.linked = false;
+    saveDriveConf();
+    driveFail(err);
+  } finally {
+    driveBusy = false;
+    renderDriveUI();
+  }
+}
+
+/* 연결 끊기 (드라이브의 파일은 그대로 남아요) */
+function driveDisconnect() {
+  showModal(
+    '드라이브 연결을 끊을까요?\n' +
+    '드라이브에 올려둔 백업 파일은 그대로 남아요.\n' +
+    '이 기기의 곡도 그대로 있어요.',
+    {
+      title: 'CONFIRM',
+      okText: '연결 끊기',
+      cancelText: '그대로 두기',
+      onOk: () => {
+        // 받은 권한을 구글 쪽에서도 지워요
+        try {
+          if (driveToken && window.google && window.google.accounts) {
+            window.google.accounts.oauth2.revoke(driveToken, () => {});
+          }
+        } catch (err) {
+          console.warn('권한을 되돌리지 못했어요:', err);
+        }
+
+        driveToken = '';
+        driveTokenUntil = 0;
+        driveClient = null;
+        driveClientFor = '';
+        if (driveAutoTimer) {
+          clearTimeout(driveAutoTimer);
+          driveAutoTimer = null;
+        }
+
+        // 클라이언트 ID는 남겨둬요 (다시 연결할 때 또 붙여넣지 않게)
+        const keepId = driveConf.clientId;
+        driveConf = emptyDriveConf();
+        driveConf.clientId = keepId;
+        saveDriveConf();
+
+        $('#driveClientId').value = keepId;
+        renderDriveUI();
+        setDriveNote('연결을 끊었어요.');
+      }
+    }
+  );
+}
+
+/* 「드라이브와 맞추기」 — 어느 쪽이 새로운지 보고 알아서 해요 */
+async function driveSync(interactive) {
+  if (driveBusy) return;
+
+  if (!driveReady()) {
+    setDriveNote('먼저 드라이브를 연결해 주세요.');
+    return;
+  }
+
+  driveBusy = true;
+  renderDriveUI();
+  setDriveNote('드라이브를 보고 있어요…');
+
+  try {
+    const file = await driveFileInfo(interactive);
+
+    // 아직 드라이브에 아무것도 없으면 올려요
+    if (!file || !file.id) {
+      await driveUpload(interactive);
+      setDriveNote(`드라이브에 처음 올렸어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`);
+      return;
+    }
+
+    const changedHere = driveHasLocalChanges();
+    // 내가 올린 뒤로 파일이 바뀌었으면 다른 기기가 올린 거예요
+    const remoteNew = (!driveConf.remoteAt || String(file.modifiedTime) !== driveConf.remoteAt);
+
+    if (remoteNew) {
+      if (changedHere) {
+        // 양쪽이 다 바뀌었어요. 먼저 내려받아 합치는 게 안전해요
+        showModal(
+          '이 기기에서 고친 것도 있고, 드라이브에도 다른 기기가 올린 내용이 있어요.\n' +
+          '먼저 드라이브 내용을 내려받아 「합치기」로 섞은 다음 올리는 게 안전해요.',
+          {
+            title: 'DRIVE',
+            okText: '내려받기',
+            cancelText: '그대로 두기',
+            onOk: () => driveRun(() => driveDownloadAndImport(true), true)
+          }
+        );
+        setDriveNote('드라이브에 다른 기기가 올린 내용이 있어요.');
+        return;
+      }
+
+      await driveDownloadAndImport(interactive);
+      return;
+    }
+
+    if (changedHere) {
+      await driveUpload(interactive);
+      setDriveNote(`올렸어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`);
+      return;
+    }
+
+    setDriveNote('드라이브와 같아요. 올릴 것도 내려받을 것도 없어요.');
+  } catch (err) {
+    driveFail(err, !interactive);
+  } finally {
+    driveBusy = false;
+    renderDriveUI();
+  }
+}
+
+/* 올리기·내려받기 버튼처럼 '한 가지만' 하는 일을 감싸요 */
+async function driveRun(job, interactive) {
+  if (driveBusy) return;
+
+  if (!driveReady()) {
+    setDriveNote('먼저 드라이브를 연결해 주세요.');
+    return;
+  }
+
+  driveBusy = true;
+  renderDriveUI();
+  setDriveNote('드라이브와 이야기하고 있어요…');
+
+  try {
+    await job();
+  } catch (err) {
+    driveFail(err, !interactive);
+  } finally {
+    driveBusy = false;
+    renderDriveUI();
+  }
+}
+
+/* 「올리기」 — 다른 기기가 올린 게 있으면 한 번 물어봐요 */
+async function driveUploadChecked() {
+  const file = await driveFileInfo(true);
+
+  if (file && file.id && driveConf.remoteAt &&
+      String(file.modifiedTime) !== driveConf.remoteAt) {
+    showModal(
+      '드라이브에 다른 기기가 올린 내용이 있어요.\n' +
+      '지금 올리면 그 내용이 이 기기의 내용으로 바뀌어요.\n' +
+      '되돌릴 수 없어요.',
+      {
+        title: 'CONFIRM',
+        okText: '그래도 올리기',
+        cancelText: '그만두기',
+        onOk: () => driveRun(async () => {
+          await driveUpload(true);
+          setDriveNote(`올렸어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`);
+        }, true)
+      }
+    );
+    return;
+  }
+
+  await driveUpload(true);
+  setDriveNote(`올렸어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`);
+}
+
+
+/* ---------- 자동으로 올리기 ---------- */
+
+/* 자동 올리기 켜기/끄기 */
+function setDriveAuto(on) {
+  if (!driveReady()) return;
+
+  driveConf.auto = (on === true);
+  saveDriveConf();
+  renderDriveUI();
+
+  if (driveConf.auto) {
+    setDriveNote('자동으로 올려요. 고친 뒤 잠시 기다리면 혼자 올라가요.');
+    driveAutoQueue();
+  } else {
+    if (driveAutoTimer) {
+      clearTimeout(driveAutoTimer);
+      driveAutoTimer = null;
+    }
+    setDriveNote('자동 올리기를 껐어요. 「올리기」로 직접 올려주세요.');
+  }
+}
+
+/* 뭔가 바뀌면 잠시 뒤에 올리도록 예약해요 (고치는 중에 매번 올리지 않게) */
+function driveAutoQueue() {
+  if (!driveReady() || !driveConf.auto) return;
+
+  if (driveAutoTimer) clearTimeout(driveAutoTimer);
+  driveAutoTimer = setTimeout(() => {
+    driveAutoTimer = null;
+    driveAutoRun();
+  }, DRIVE_AUTO_DELAY);
+}
+
+/* 조용히 올려요. 권한이 없으면 창을 띄우지 않고 상태줄로만 알려요 */
+async function driveAutoRun() {
+  if (driveBusy || !driveReady() || !driveConf.auto) return;
+  if (!driveHasLocalChanges()) return;            // 올릴 게 없어요
+
+  driveBusy = true;
+
+  try {
+    const file = await driveFileInfo(false);
+
+    if (file && file.id && driveConf.remoteAt &&
+        String(file.modifiedTime) !== driveConf.remoteAt) {
+      setDriveNote('드라이브에 다른 기기가 올린 내용이 있어서 자동으로 올리지 않았어요.\n' +
+                   '「드라이브와 맞추기」를 눌러주세요.');
+      return;
+    }
+
+    await driveUpload(false);
+    setDriveNote('자동으로 올렸어요 · ' + shortStamp(driveConf.syncedAt));
+  } catch (err) {
+    console.warn('자동 올리기:', err);
+    setDriveNote('자동으로 올리지 못했어요.\n「드라이브와 맞추기」를 한 번 눌러주세요.');
+  } finally {
+    driveBusy = false;
+    renderDriveUI();
+  }
+}
+
+/* 화면을 떠나기 전에, 예약해 둔 올리기가 있으면 지금 해봐요 */
+function driveFlushOnHide() {
+  if (document.visibilityState !== 'hidden') return;
+  if (!driveAutoTimer) return;
+
+  clearTimeout(driveAutoTimer);
+  driveAutoTimer = null;
+  driveAutoRun();
+}
+
+/* 앱을 열 때 한 번 맞춰봐요.
+   권한이 살아 있으면 조용히 되고, 아니면 상태줄만 바뀌어요                 */
+function driveSyncOnStart() {
+  if (!driveReady() || !driveConf.auto) return;
+  setTimeout(() => driveSync(false), 800);
+}
+
+
+/* ==========================================================================
+   19. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
   // 저장된 데이터를 불러와요
   data = loadData();
+  // 이 기기의 드라이브 설정도 읽어요 (내보내기 파일과는 따로예요)
+  driveConf = loadDriveConf();
 
   // 메뉴·버튼의 data-go="화면이름"을 눌렀을 때 화면을 바꿔요
   document.querySelectorAll('[data-go]').forEach((btn) => {
@@ -3620,6 +4377,26 @@ function init() {
   $('#btnBackupNow').addEventListener('click', exportData);
   $('#btnBackupLater').addEventListener('click', snoozeBackupReminder);
 
+  // ---- 구글 드라이브로 자동 저장 (8단계) ----
+  $('#btnDriveConnect').addEventListener('click', driveConnect);
+  $('#btnDriveSync').addEventListener('click', () => driveSync(true));
+  $('#btnDriveUp').addEventListener('click', () => driveRun(driveUploadChecked, true));
+  $('#btnDriveDown').addEventListener('click', () => driveRun(() => driveDownloadAndImport(true), true));
+  $('#btnDriveOff').addEventListener('click', driveDisconnect);
+  $('#driveAutoSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) setDriveAuto(btn.dataset.driveauto === 'on');
+  });
+  // 클라이언트 ID 칸에서 엔터를 누르면 바로 연결해요
+  $('#driveClientId').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      driveConnect();
+    }
+  });
+  // 앱을 떠나기 전에 예약해 둔 올리기가 있으면 해봐요
+  document.addEventListener('visibilitychange', driveFlushOnHide);
+
   // ---- 내보내기 · 불러오기 ----
   $('#btnExport').addEventListener('click', exportData);
   // 숨겨둔 파일 칸을 버튼으로 눌러줘요
@@ -3661,6 +4438,12 @@ function init() {
   setTestStage('setup');
   renderTestSetup();
   refreshBackupUI();              // 마지막 백업 표시와 알림 띠
+
+  // 드라이브 칸 (연결돼 있고 자동 올리기가 켜져 있으면 열 때 한 번 맞춰봐요)
+  $('#driveClientId').value = driveConf.clientId;
+  renderDriveUI();
+  driveSyncOnStart();
+
   resetEditor();
   showView('songs');
 }

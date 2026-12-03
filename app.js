@@ -143,6 +143,9 @@ let memoTarget = null;
 /* 단어 선택 막대를 잠시 뒤에 숨기려고 쓰는 타이머 */
 let pickHideTimer = null;
 
+/* 주소에 ?safe=1 이 붙어 있으면 '가벼운 모드'예요 (아래 isSafeMode) */
+let safeMode = false;
+
 /* ---- 구글 드라이브 ---- */
 let driveConf = null;          // 이 기기의 드라이브 설정 (localStorage)
 let driveToken = '';           // 접근 권한. 메모리에만 두고 저장하지 않아요
@@ -266,7 +269,8 @@ function showView(name) {
 
   /* 넓은 화면(1100px 이상)에서 가사를 볼 때는 왼쪽에 곡 목록을 함께 둬요.
      실제로 두 단으로 놓는 일은 CSS가 해요 (여기선 상태만 알려줘요)        */
-  document.documentElement.dataset.pane = (name === 'lyrics') ? 'split' : 'single';
+  document.documentElement.dataset.pane =
+    (name === 'lyrics' && !safeMode) ? 'split' : 'single';
 
   /* 메뉴에서 지금 화면을 강조해요.
      가사 보기는 곡 목록 쪽, 공부 기록은 테스트 쪽을 켜둬요
@@ -4191,6 +4195,62 @@ function driveSyncOnStart() {
    19. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
+/* ==========================================================================
+   가벼운 모드 — 화면이 멈춰서 설정에 들어갈 수조차 없을 때 쓰는 비상구
+
+   주소 끝에 ?safe=1 을 붙여서 열면
+   후리가나 · 드라이브 · 두 단 보기를 끄고 곡 목록만 가볼게 보여줘요.
+   후리가나는 이 기기에 '꺼짐'으로 적어둬서, 다음에 그냥 열어도 가벼워요.
+   ========================================================================== */
+
+function isSafeMode() {
+  try {
+    return new URLSearchParams(location.search).has('safe');
+  } catch (err) {
+    return false;   // 아주 옛 브라우저
+  }
+}
+
+/* 띠에 지금 무엇이 얼마나 들어 있는지 적어줘요 (저한테 읽어주시면 돼요) */
+function renderSafeBanner() {
+  const banner = $('#safeBanner');
+  if (!banner) return;
+
+  banner.hidden = !safeMode;
+  if (!safeMode) return;
+
+  let lines = 0;
+  data.songs.forEach((song) => { lines += (song.lines || []).length; });
+
+  let kb = 0;
+  try {
+    kb = Math.round((localStorage.getItem(STORAGE_KEY) || '').length / 1024);
+  } catch (err) {
+    kb = 0;
+  }
+
+  const drive = driveConf && driveConf.clientId
+    ? (driveConf.linked ? '이어짐' : '연결 안 됨')
+    : '안 씀';
+
+  $('#safeBannerMsg').textContent =
+    '가벼운 모드로 열렸어요 (후리가나·드라이브·두 단 보기 꺼짐)' + '\n' +
+    `곡 ${data.songs.length}개 · 가사 ${lines}줄 · 단어 ${data.words.length}개 · ` +
+    `기록 ${data.tests.length}개 · 저장 ${kb}KB` + '\n' +
+    `드라이브 ${drive} · 화면 ${window.innerWidth}px`;
+}
+
+/* 비상구 버튼은 가장 먼저 연결해요 (다른 연결이 막혀도 눌려야 하니까요) */
+function wireSafeBanner() {
+  if (!$('#btnSafeExport')) return;
+
+  $('#btnSafeExport').addEventListener('click', exportData);
+  $('#btnSafeNormal').addEventListener('click', () => {
+    location.href = location.pathname;
+  });
+}
+
+
 /* 팝업 닫기만 따로 떼어놨어요. 가장 먼저 연결해요.
 
    팝업은 #modalBack 이라는 막으로 화면 전체를 덮어요. 그래서 닫을 수 없는
@@ -4463,6 +4523,8 @@ function init() {
   data = loadData();
   // 이 기기의 드라이브 설정도 읽어요 (내보내기 파일과는 따로예요)
   driveConf = loadDriveConf();
+  // 주소에 ?safe=1 이 붙어 있으면 무거운 것을 다 끄고 열어요
+  safeMode = isSafeMode();
 
   /* 버튼 연결을 따로 떼어놨어요.
      한 군데가 막혀도 — 브라우저가 옛 index.html을 캐시에 들고 있어서
@@ -4470,11 +4532,18 @@ function init() {
      적어도 곡 목록과 화면 전환은 돌아가야 하니까요.                      */
   let wiringFailed = false;
   try {
-    wireModal();     // 팝업은 어떤 경우에도 닫을 수 있어야 해서 가장 먼저
+    wireModal();        // 팝업은 어떤 경우에도 닫을 수 있어야 해서 가장 먼저
+    wireSafeBanner();   // 비상구 버튼도 일찍
     wireEvents();
   } catch (err) {
     console.error('버튼을 연결하다 막혔어요:', err);
     wiringFailed = true;
+  }
+
+  // 가벼운 모드면 후리가나를 끄고 이 기기에 적어둬요 (다음에 그냥 열어도 가벼워요)
+  if (safeMode && data.settings.showFurigana) {
+    data.settings.showFurigana = false;
+    saveData();
   }
 
   // 첫 화면 그리기 (저장된 테마·글자 크기를 먼저 입혀요)
@@ -4485,12 +4554,13 @@ function init() {
   setTestStage('setup');
   renderTestSetup();
   refreshBackupUI();              // 마지막 백업 표시와 알림 띠
+  renderSafeBanner();             // 가벼운 모드로 열었으면 알려줘요
 
   // 드라이브 칸 (연결돼 있고 자동 올리기가 켜져 있으면 열 때 한 번 맞춰봐요)
   const driveIdInput = $('#driveClientId');
   if (driveIdInput) driveIdInput.value = driveConf.clientId;
   renderDriveUI();
-  driveSyncOnStart();
+  if (!safeMode) driveSyncOnStart();
 
   resetEditor();
   showView('songs');

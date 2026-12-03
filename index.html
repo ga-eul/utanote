@@ -100,6 +100,15 @@
             </div>
           </div>
 
+          <!-- 가벼운 모드(?safe=1)로 열었을 때만 보여요 -->
+          <div class="banner banner--safe" id="safeBanner" hidden>
+            <p class="banner__msg" id="safeBannerMsg"></p>
+            <div class="banner__actions">
+              <button class="btn btn--primary" id="btnSafeExport" type="button">백업 내려받기</button>
+              <button class="btn" id="btnSafeNormal" type="button">평소 모드로 열기</button>
+            </div>
+          </div>
+
           <!-- 곡이 쌓였을 때 찾는 도구: 검색 + 상태 거르기 -->
           <div class="songBar" id="songTools" hidden>
             <label class="field field--inline">

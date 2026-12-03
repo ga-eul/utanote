@@ -4191,7 +4191,33 @@ function driveSyncOnStart() {
    19. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
-/* 버튼·키 연결을 한곳에 모아놨어요. init()에서 한 번만 불러요 */
+/* 팝업 닫기만 따로 떼어놨어요. 가장 먼저 연결해요.
+
+   팝업은 #modalBack 이라는 막으로 화면 전체를 덮어요. 그래서 닫을 수 없는
+   팝업이 떠 있으면 그 뒤의 아무것도 눌리지 않아요. 다른 연결이 어디서
+   막히든 팝업은 꼭 닫을 수 있어야 해서 여기만 떼어냈어요.                */
+function wireModal() {
+  if (!$('#modalOk')) return;
+
+  $('#modalOk').addEventListener('click', handleModalOk);
+  $('#modalAlt').addEventListener('click', handleModalAlt);
+  $('#modalCancel').addEventListener('click', hideModal);
+  $('#modalBack').addEventListener('click', (event) => {
+    if (event.target === $('#modalBack')) hideModal();   // 바깥을 누르면 취소와 같아요
+  });
+
+  // Esc 키로도 닫아요. 열려 있는 창을 하나씩 닫아요
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if ($('#modalBack') && !$('#modalBack').hidden) hideModal();
+    else if ($('#wordBack') && !$('#wordBack').hidden) closeWordForm();
+    else if ($('#memoBack') && !$('#memoBack').hidden) closeMemo();
+    else if ($('#pickBar') && !$('#pickBar').hidden) hidePickBar();
+  });
+}
+
+
+/* 나머지 버튼·키 연결. init()에서 한 번만 불러요 */
 function wireEvents() {
   // 메뉴·버튼의 data-go="화면이름"을 눌렀을 때 화면을 바꿔요
   document.querySelectorAll('[data-go]').forEach((btn) => {
@@ -4429,21 +4455,6 @@ function wireEvents() {
   $('#songForm').addEventListener('submit', handleSubmit);
   $('#btnCancel').addEventListener('click', handleCancel);
 
-  // ---- 팝업 닫기: OK / 취소 / 바깥 클릭 / Esc 키 ----
-  $('#modalOk').addEventListener('click', handleModalOk);
-  $('#modalAlt').addEventListener('click', handleModalAlt);
-  $('#modalCancel').addEventListener('click', hideModal);
-  $('#modalBack').addEventListener('click', (event) => {
-    if (event.target === $('#modalBack')) hideModal();   // 바깥을 누르면 취소와 같아요
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
-    // 열려 있는 창을 하나 닫아요
-    if (!$('#modalBack').hidden) hideModal();
-    else if (!$('#wordBack').hidden) closeWordForm();
-    else if (!$('#memoBack').hidden) closeMemo();
-    else if (!$('#pickBar').hidden) hidePickBar();
-  });
 }
 
 
@@ -4459,6 +4470,7 @@ function init() {
      적어도 곡 목록과 화면 전환은 돌아가야 하니까요.                      */
   let wiringFailed = false;
   try {
+    wireModal();     // 팝업은 어떤 경우에도 닫을 수 있어야 해서 가장 먼저
     wireEvents();
   } catch (err) {
     console.error('버튼을 연결하다 막혔어요:', err);

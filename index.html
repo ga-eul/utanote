@@ -61,6 +61,11 @@
       <img class="px" src="assets/icon-words@2x.png" width="64" height="64" alt="" />
       <span>단어장</span>
     </button>
+    <button class="navItem" data-go="test" type="button">
+      <!-- 셀프 테스트 전용 그림은 아직 없어서 마스코트를 잠시 써요 -->
+      <img class="px" src="assets/mascot@2x.png" width="64" height="64" alt="" />
+      <span>테스트</span>
+    </button>
     <button class="navItem" data-go="settings" type="button">
       <img class="px" src="assets/icon-settings@2x.png" width="64" height="64" alt="" />
       <span>설정</span>
@@ -171,6 +176,8 @@
               </select>
             </label>
             <button class="btn" id="btnHideMeaning" type="button" aria-pressed="false">뜻 가리기</button>
+            <!-- 지금 고른 범위의 단어로 셀프 테스트를 해요 -->
+            <button class="btn" id="btnWordTest" type="button">테스트</button>
           </div>
 
           <ul class="wordList" id="wordList"></ul>
@@ -182,6 +189,141 @@
             <p class="empty__sub">가사 보기에서 일본어 단어를 선택하면 저장할 수 있어요</p>
             <button class="btn btn--primary" data-go="songs" type="button">곡 목록으로</button>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───── 화면 6: 셀프 테스트 (TEST.EXE) ─────
+         한 창 안에서 [설정] → [문제] → [결과] 세 단계가 번갈아 보여요 -->
+    <section class="view" id="view-test">
+      <div class="window">
+        <header class="titlebar">
+          <span class="dots"><i></i><i></i><i></i></span>
+          <!-- 결과 단계에서는 창 이름이 RESULT.TXT로 바뀌어요 -->
+          <span class="titlebar__name" id="testWinName">TEST.EXE</span>
+          <span class="titlebar__count" id="testCount"></span>
+        </header>
+
+        <div class="window__body">
+
+          <!-- ── 단계 1: 무엇을 어떻게 테스트할지 고르기 ── -->
+          <div id="testSetup">
+            <p class="lyHint">해석만 보고 일본어를 떠올리거나, 일본어만 보고 뜻을 떠올려요</p>
+
+            <div class="setGroup">
+              <p class="setGroup__title">무엇을 테스트할까요</p>
+              <div class="segment" id="testKindSeg">
+                <button class="segBtn" data-kind="lines" type="button">가사 줄</button>
+                <button class="segBtn" data-kind="words" type="button">단어장</button>
+              </div>
+            </div>
+
+            <div class="setGroup">
+              <p class="setGroup__title">범위</p>
+              <p class="setGroup__desc">곡 하나만 고르거나, 전체에서 골라 낼 수 있어요.</p>
+              <div class="testRow">
+                <label class="field field--inline">
+                  <span class="field__label">곡</span>
+                  <select class="input input--select" id="testSongFilter">
+                    <option value="all">전체</option>
+                  </select>
+                </label>
+                <!-- 켜면 전에 '몰랐어요'를 눌렀던 것만 모아서 내요 -->
+                <button class="btn" id="btnTestWeak" type="button" aria-pressed="false">몰랐던 것만</button>
+              </div>
+            </div>
+
+            <div class="setGroup">
+              <p class="setGroup__title">어느 쪽을 먼저 볼까요</p>
+              <div class="segment" id="testDirSeg">
+                <button class="segBtn" data-dir="ko2ja" type="button">해석 → 일본어</button>
+                <button class="segBtn" data-dir="ja2ko" type="button">일본어 → 해석</button>
+                <button class="segBtn" data-dir="mix" type="button">섞어서</button>
+              </div>
+            </div>
+
+            <div class="setGroup">
+              <p class="setGroup__title">문제 수</p>
+              <div class="segment" id="testCountSeg">
+                <button class="segBtn" data-count="10" type="button">10문제</button>
+                <button class="segBtn" data-count="20" type="button">20문제</button>
+                <button class="segBtn" data-count="0" type="button">전체</button>
+              </div>
+              <!-- 지금 고른 범위에 문제가 몇 개 있는지 알려줘요 -->
+              <p class="setGroup__note" id="testPoolNote"></p>
+            </div>
+
+            <div class="formActions">
+              <button class="btn btn--primary" id="btnTestStart" type="button">테스트 시작</button>
+            </div>
+
+            <!-- 쌓인 결과에서 '몰랐어요'가 많은 것부터 다시 보여줘요 -->
+            <div class="setGroup" id="testWeakGroup" hidden>
+              <p class="setGroup__title">다시 볼 것 (몰랐어요가 많은 순)</p>
+              <p class="setGroup__desc">누르면 그 줄로 바로 가요.</p>
+              <ul class="weakList" id="testWeakList"></ul>
+            </div>
+
+            <!-- 지난 테스트 결과 -->
+            <div class="setGroup" id="testLogGroup" hidden>
+              <p class="setGroup__title">최근 기록</p>
+              <ul class="logList" id="testLogList"></ul>
+              <div class="setActions">
+                <button class="btn" id="btnTestReset" type="button">테스트 기록 지우기</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ── 단계 2: 문제 풀기 ── -->
+          <div id="testQuiz" hidden>
+            <div class="quizBar">
+              <span class="quizBar__progress" id="quizProgress"></span>
+              <span class="quizBar__score" id="quizScore"></span>
+              <span class="lyToolbar__gap"></span>
+              <button class="btn" id="btnQuizQuit" type="button">그만두기</button>
+            </div>
+
+            <!-- 답은 is-revealed가 붙을 때까지 흐리게 가려져 있어요 -->
+            <div class="quizCard" id="quizCard">
+              <p class="quizCard__label" id="quizQLabel"></p>
+              <p class="quizCard__q" id="quizQ"></p>
+              <hr class="quizCard__rule" />
+              <p class="quizCard__label" id="quizALabel"></p>
+              <p class="quizCard__a" id="quizA"></p>
+              <p class="quizCard__reading" id="quizReading"></p>
+              <p class="quizCard__from" id="quizFrom"></p>
+            </div>
+
+            <div class="quizActions">
+              <button class="btn btn--primary" id="btnQuizReveal" type="button">답 보기</button>
+              <span class="quizJudge" id="quizJudge" hidden>
+                <button class="btn btn--primary" id="btnQuizOk" type="button">알았어요</button>
+                <button class="btn btn--danger" id="btnQuizNg" type="button">몰랐어요</button>
+              </span>
+            </div>
+            <p class="lyHint">스페이스바 = 답 보기 · 1 = 알았어요 · 2 = 몰랐어요</p>
+          </div>
+
+          <!-- ── 단계 3: 결과 ── -->
+          <div id="testResult" hidden>
+            <div class="resultHead">
+              <img class="px" src="assets/mascot@2x.png" width="128" height="128" alt="" />
+              <p class="result__score" id="resultScore"></p>
+              <p class="result__sub" id="resultSub"></p>
+            </div>
+
+            <div class="setGroup" id="resultNgGroup" hidden>
+              <p class="setGroup__title">몰랐던 것 (누르면 그 줄로 가요)</p>
+              <ul class="weakList" id="resultNgList"></ul>
+            </div>
+
+            <div class="formActions">
+              <button class="btn btn--primary" id="btnResultRetryNg" type="button">몰랐던 것만 다시</button>
+              <button class="btn" id="btnResultAgain" type="button">처음부터 다시</button>
+              <button class="btn" id="btnResultClose" type="button">테스트 설정으로</button>
+            </div>
+          </div>
+
         </div>
       </div>
     </section>
@@ -290,6 +432,9 @@
             <button class="btn" id="btnRevealAll" type="button" aria-pressed="false">해석 전체 보이기</button>
             <!-- 상태(공부 중 / 다 외움)를 번갈아 바꿔요 -->
             <button class="btn" id="btnStatus" type="button"></button>
+
+            <!-- 셀프 테스트: 이 곡의 줄로 테스트해요 -->
+            <button class="btn" id="btnSongTest" type="button">테스트</button>
 
             <!-- 한자 위에 히라가나 읽기를 보여줘요 (기본은 꺼짐) -->
             <button class="btn" id="btnFurigana" type="button" aria-pressed="false">후리가나</button>

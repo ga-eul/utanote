@@ -989,3 +989,236 @@ html[data-theme="dark"] .ly-ja rt { color: var(--sub); }
 html[data-theme="dark"] .btn.is-on,
 html[data-theme="dark"] .btn.is-on:hover { background: var(--mint); }
 html[data-theme="dark"] .lyStatus { background: var(--purple); }
+
+/* ==========================================================================
+   7단계 — 셀프 테스트 (TEST.EXE / RESULT.TXT)
+   해석만 보고 일본어를 떠올리거나, 일본어만 보고 뜻을 떠올려요.
+   ========================================================================== */
+
+/* ---------- 설정: 곡 고르기 + '몰랐던 것만' 토글 ---------- */
+.testRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+/* ---------- 문제 위쪽 줄: 진행 상황 ---------- */
+.quizBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+}
+.quizBar__progress,
+.quizBar__score {
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: var(--line);
+}
+.quizBar__score { opacity: .8; }
+
+/* ---------- 문제 카드 ---------- */
+.quizCard {
+  padding: 20px 18px;
+  background: var(--field, #FFFDF8);
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 3px 3px 0 var(--shadowc, rgba(184, 80, 110, .22));
+  text-align: center;
+  cursor: pointer;    /* 카드를 눌러도 답이 열려요 */
+}
+.quizCard__label {
+  margin: 0 0 8px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .75;
+}
+
+/* 문제 글: 가사 본문처럼 읽기 쉬운 글꼴로 크게 */
+.quizCard__q {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: calc(1.2rem * var(--font-scale));
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ink);
+  word-break: keep-all;
+}
+.quizCard__q.ja { font-family: var(--font-ja); }
+
+/* 문제와 답 사이 점선 */
+.quizCard__rule {
+  margin: 18px 0;
+  border: none;
+  border-top: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+}
+
+/* 답: 「답 보기」를 누를 때까지 흐리게 가려둬요 */
+.quizCard__a {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: calc(1.2rem * var(--font-scale));
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ink);
+  word-break: keep-all;
+  filter: blur(7px);
+  user-select: none;
+  transition: filter .16s ease;
+}
+.quizCard__a.ja { font-family: var(--font-ja); }
+
+/* 단어의 히라가나 읽기 (한글 발음 표기는 쓰지 않아요) */
+.quizCard__reading {
+  margin: 8px 0 0;
+  font-family: var(--font-ja);
+  font-size: .95rem;
+  color: var(--sub);
+  filter: blur(6px);
+  user-select: none;
+  transition: filter .16s ease;
+}
+.quizCard__reading:empty { display: none; }
+
+/* 답을 열면 선명하게 */
+.quizCard.is-revealed .quizCard__a,
+.quizCard.is-revealed .quizCard__reading {
+  filter: none;
+  user-select: text;
+}
+
+/* 어느 곡 몇 번째 줄에서 나온 문제인지 */
+.quizCard__from {
+  margin: 14px 0 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .7;
+}
+.quizCard__from:empty { display: none; }
+
+/* ---------- 답 보기 / 알았어요 · 몰랐어요 ---------- */
+.quizActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.quizJudge { display: flex; gap: 10px; }
+/* 폰에서 두 버튼을 크게 눌러요 */
+.quizActions .btn { padding: 12px 18px; }
+
+/* ---------- 다시 볼 것 · 몰랐던 것 목록 ---------- */
+.weakList { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+.weakItem {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--panel, #FFFFFF);
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.weakItem:hover { background: var(--lemon); }
+.weakItem:active { transform: translate(1px, 1px); }
+
+.weakItem__ja {
+  display: block;
+  font-family: var(--font-ja);
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.weakItem__ko {
+  display: block;
+  margin-top: 2px;
+  font-size: .85rem;
+  color: var(--sub);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.weakItem__tag {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .85;
+}
+
+/* ---------- 최근 기록 ---------- */
+.logList { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.logItem {
+  font-family: var(--font-px);
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--line);
+  opacity: .9;
+}
+
+/* ---------- 결과 ---------- */
+.resultHead { text-align: center; padding: 10px 0 18px; }
+.resultHead .px { width: 128px; height: 128px; }
+.result__score {
+  margin: 12px 0 6px;
+  font-family: var(--font-px);
+  font-size: 15px;
+  color: var(--line);
+}
+.result__sub { margin: 0; font-size: .9rem; color: var(--sub); }
+
+/* ---------- 가사 줄·단어 카드에 붙는 테스트 표시 ---------- */
+.lyWeak {
+  margin: 6px 0 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .7;
+}
+/* 아직 약한 줄은 또렷하게 */
+.lyWeak.is-weak {
+  display: inline-block;
+  opacity: 1;
+  padding: 2px 7px;
+  background: var(--pink);
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.wordCard__stat {
+  margin: 4px 0 0;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: var(--line);
+  opacity: .75;
+}
+.wordCard__stat.is-weak { opacity: 1; color: #D6245A; }
+
+/* ---------- PC ---------- */
+@media (min-width: 768px) {
+  .quizCard { padding: 34px 28px; }
+  .quizCard__q, .quizCard__a { font-size: calc(1.45rem * var(--font-scale)); }
+  .weakList { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+}
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .quizCard {
+  background: var(--field);
+  box-shadow: 3px 3px 0 var(--shadowc);
+}
+html[data-theme="dark"] .quizBar { border-bottom-color: var(--rule); }
+html[data-theme="dark"] .quizCard__rule { border-top-color: var(--rule); }
+html[data-theme="dark"] .weakItem { background: var(--panel); }
+html[data-theme="dark"] .weakItem:hover { background: var(--lemon); }
+html[data-theme="dark"] .lyWeak.is-weak { background: var(--pink); }
+html[data-theme="dark"] .wordCard__stat.is-weak { color: #FF93AC; }

@@ -1,7 +1,12 @@
 /* ==========================================================================
-   우타노트 — 1~2단계
+   우타노트 — 1~7단계
    1단계: 곡 추가 → 곡 목록 → 가사 보기, localStorage 저장
    2단계: 해석 가리기/보이기, 줄 수 확인, 곡 수정·삭제
+   3단계: 다크 모드, 가사 글자 크기
+   4단계: 내보내기·불러오기
+   5단계: 단어 저장·단어장·줄 메모
+   6단계: 후리가나 (한자 위 히라가나 읽기)
+   7단계: 셀프 테스트 (알았어요 / 몰랐어요)
    가사는 내 브라우저에만 저장돼요. 서버로 보내지 않아요.
    ========================================================================== */
 
@@ -9,10 +14,19 @@
 
 /* 저장소 키와 데이터 구조 번호 (PRD의 데이터 구조 그대로) */
 const STORAGE_KEY = 'utanote-data';
-const DATA_VERSION = 1;
+/* 2 = 셀프 테스트 기록(줄·단어의 test, 최근 기록 tests)이 들어간 구조예요.
+   버전 1 백업 파일도 그대로 읽혀요 (없는 항목은 0부터 시작해요)            */
+const DATA_VERSION = 2;
 
 /* 고를 수 있는 글자 크기. 작게 ↔ 보통 ↔ 크게 순서예요 */
 const FONT_SIZES = ['small', 'medium', 'large'];
+
+/* ---- 셀프 테스트에서 고를 수 있는 값들 ---- */
+const TEST_KINDS = ['lines', 'words'];        // 가사 줄 / 단어장
+const TEST_DIRS = ['ko2ja', 'ja2ko', 'mix'];  // 해석→일본어 / 일본어→해석 / 섞어서
+const TEST_COUNTS = [10, 20, 0];              // 0은 '전체'예요
+const TEST_HISTORY_MAX = 30;                  // 최근 기록은 30개까지만 들고 있어요
+const WEAK_LIST_MAX = 12;                     // '다시 볼 것'에 보여줄 개수
 
 /* 테마에 맞는 폰 상단 바 색 (홈 화면에 추가했을 때 보여요) */
 const THEME_COLORS = { light: '#BFEDE6', dark: '#1A1620' };
@@ -29,7 +43,24 @@ function emptyData() {
     version: DATA_VERSION,
     songs: [],
     words: [],                                   // 단어장은 5단계에서 채워요
-    settings: { showFurigana: false, fontSize: 'medium', theme: 'light' }
+    tests: [],                                   // 셀프 테스트 최근 기록 (7단계)
+    settings: {
+      showFurigana: false,
+      fontSize: 'medium',
+      theme: 'light',
+      test: emptyTestSettings()                  // 마지막으로 고른 테스트 조건
+    }
+  };
+}
+
+/* 셀프 테스트 설정의 기본값. 고른 조건을 기억해 둬요 */
+function emptyTestSettings() {
+  return {
+    kind: 'lines',        // 'lines'(가사 줄) 또는 'words'(단어장)
+    songId: 'all',        // 'all' 또는 곡 id
+    direction: 'ko2ja',   // 어느 쪽을 먼저 보여줄지
+    count: 20,            // 문제 수 (0은 전체)
+    weakOnly: false       // 전에 '몰랐어요'였던 것만 낼지
   };
 }
 
@@ -93,10 +124,11 @@ function loadData() {
 
     // 없는 항목은 기본값으로 메워요 (나중에 구조가 늘어나도 안 깨지게)
     return {
-      version: parsed.version || DATA_VERSION,
+      version: DATA_VERSION,
       songs: parsed.songs,
       words: Array.isArray(parsed.words) ? parsed.words : [],
-      settings: Object.assign(emptyData().settings, parsed.settings || {})
+      tests: Array.isArray(parsed.tests) ? parsed.tests : [],
+      settings: cleanSettings(parsed.settings)
     };
   } catch (err) {
     console.warn('저장된 데이터를 읽지 못했어요:', err);
@@ -284,8 +316,11 @@ function renderSongList() {
     const lineCount = Array.isArray(song.lines) ? song.lines.length : 0;
     // 이 곡에 저장한 단어 수도 함께 보여줘요
     const wordCount = data.words.filter((word) => word.songId === song.id).length;
+    // 셀프 테스트에서 '몰랐어요'가 쌓인 줄 수 (7단계)
+    const weakCount = (song.lines || []).filter(isWeak).length;
     let info = (song.artist || '가수 미입력') + ' · ' + lineCount + '줄';
     if (wordCount > 0) info += ' · 단어 ' + wordCount + '개';
+    if (weakCount > 0) info += ' · 다시 볼 줄 ' + weakCount + '개';
     artist.textContent = info;
 
     const badge = document.createElement('span');
@@ -350,6 +385,16 @@ function openSong(songId, focusIndex) {
       memo.className = 'ly-memo';
       memo.textContent = line.memo;
       wrap.append(memo);
+    }
+
+    // 셀프 테스트에서 '몰랐어요'를 누른 적이 있으면 작게 알려줘요
+    const stat = statOf(line);
+    if (stat.ng > 0) {
+      const mark = document.createElement('p');
+      mark.className = 'lyWeak' + (isWeak(line) ? ' is-weak' : '');
+      mark.textContent = '✕ ' + stat.ng + '번' + (stat.ok > 0 ? ' · ○ ' + stat.ok + '번' : '');
+      mark.title = '셀프 테스트에서 몰랐어요 ' + stat.ng + '번 / 알았어요 ' + stat.ok + '번';
+      wrap.append(mark);
     }
 
     // 줄 오른쪽의 작은 메모 버튼
@@ -477,18 +522,22 @@ function updateCounters() {
 
 /* 일본어 줄과 해석 줄을 순서대로 짝지어요.
    · 한쪽이 짧으면 모자란 쪽은 빈 문자열로 둬요
-   · oldLines를 넘기면 줄 메모를 그 자리에 이어받아요 (수정할 때)          */
+   · oldLines를 넘기면 줄 메모와 테스트 기록을 그 자리에 이어받아요 (수정할 때) */
 function pairLines(jaLines, koLines, oldLines) {
   const total = Math.max(jaLines.length, koLines.length);
   const old = oldLines || [];
   const lines = [];
 
   for (let i = 0; i < total; i++) {
-    lines.push({
+    const line = {
       ja: jaLines[i] || '',
       ko: koLines[i] || '',
       memo: (old[i] && old[i].memo) || ''   // 줄 메모는 5단계에서 써요
-    });
+    };
+    // 셀프 테스트 기록이 있던 줄이면 그대로 들고 가요
+    const keep = old[i] && old[i].test;
+    if (keep) line.test = cleanStat(keep);
+    lines.push(line);
   }
   return lines;
 }
@@ -843,11 +892,16 @@ function cleanSong(raw, usedIds) {
   const lines = Array.isArray(raw.lines)
     ? raw.lines
         .filter((line) => line && typeof line === 'object')
-        .map((line) => ({
-          ja: String(line.ja || ''),
-          ko: String(line.ko || ''),
-          memo: String(line.memo || '')
-        }))
+        .map((line) => {
+          const clean = {
+            ja: String(line.ja || ''),
+            ko: String(line.ko || ''),
+            memo: String(line.memo || '')
+          };
+          // 셀프 테스트 기록이 담긴 파일이면 그대로 받아요 (없으면 안 만들어요)
+          if (line.test) clean.test = cleanStat(line.test);
+          return clean;
+        })
     : [];
 
   // 가사 줄이 하나도 없으면 곡으로 보지 않아요
@@ -868,7 +922,7 @@ function cleanSong(raw, usedIds) {
 function cleanWord(raw, usedIds) {
   if (!raw || typeof raw !== 'object' || !raw.word) return null;
 
-  return {
+  const word = {
     id: uniqueId(String(raw.id || makeId('word')), usedIds),
     word: String(raw.word),
     reading: String(raw.reading || ''),
@@ -876,6 +930,54 @@ function cleanWord(raw, usedIds) {
     songId: String(raw.songId || ''),
     lineIndex: Number.isInteger(raw.lineIndex) ? raw.lineIndex : 0,
     createdAt: String(raw.createdAt || nowStamp())
+  };
+  // 셀프 테스트 기록 (없으면 안 만들어요)
+  if (raw.test) word.test = cleanStat(raw.test);
+  return word;
+}
+
+/* 셀프 테스트 기록 하나를 다듬어요 { ok, ng, lastAt } */
+function cleanStat(raw) {
+  const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0) ? Math.floor(Number(v)) : 0;
+  if (!raw || typeof raw !== 'object') return { ok: 0, ng: 0, lastAt: '' };
+  return {
+    ok: num(raw.ok),
+    ng: num(raw.ng),
+    lastAt: String(raw.lastAt || '')
+  };
+}
+
+/* 테스트 한 번의 기록을 다듬어요 (최근 기록 목록에 쓰여요) */
+function cleanTestLog(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const total = Number(raw.total);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return {
+    id: String(raw.id || makeId('test')),
+    kind: (raw.kind === 'words') ? 'words' : 'lines',
+    songId: String(raw.songId || 'all'),
+    songTitle: String(raw.songTitle || ''),
+    direction: TEST_DIRS.includes(raw.direction) ? raw.direction : 'ko2ja',
+    weakOnly: raw.weakOnly === true,
+    total: Math.floor(total),
+    ok: Math.max(0, Math.floor(Number(raw.ok) || 0)),
+    ng: Math.max(0, Math.floor(Number(raw.ng) || 0)),
+    finishedAt: String(raw.finishedAt || nowStamp())
+  };
+}
+
+/* 테스트 조건(마지막으로 고른 값)을 다듬어요 */
+function cleanTestSettings(raw) {
+  const base = emptyTestSettings();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const count = Number(raw.count);
+  return {
+    kind: TEST_KINDS.includes(raw.kind) ? raw.kind : base.kind,
+    songId: String(raw.songId || base.songId),
+    direction: TEST_DIRS.includes(raw.direction) ? raw.direction : base.direction,
+    count: TEST_COUNTS.includes(count) ? count : base.count,
+    weakOnly: raw.weakOnly === true
   };
 }
 
@@ -899,7 +1001,8 @@ function cleanSettings(raw) {
   return {
     showFurigana: raw.showFurigana === true,
     fontSize: FONT_SIZES.includes(raw.fontSize) ? raw.fontSize : base.fontSize,
-    theme: (raw.theme === 'dark') ? 'dark' : 'light'
+    theme: (raw.theme === 'dark') ? 'dark' : 'light',
+    test: cleanTestSettings(raw.test)
   };
 }
 
@@ -953,7 +1056,17 @@ function askImportMode(parsed, fileName) {
     return;
   }
 
-  const incoming = { songs: songs, words: words, settings: cleanSettings(parsed.settings) };
+  // 테스트 최근 기록도 같이 받아요 (없으면 빈 목록)
+  const tests = (Array.isArray(parsed.tests) ? parsed.tests : [])
+    .map(cleanTestLog)
+    .filter((log) => log !== null);
+
+  const incoming = {
+    songs: songs,
+    words: words,
+    tests: tests,
+    settings: cleanSettings(parsed.settings)
+  };
 
   let message =
     `${fileName}\n` +
@@ -1000,6 +1113,7 @@ function importData(incoming, mode) {
   if (mode === 'overwrite') {
     data.songs = incoming.songs;
     data.words = incoming.words;
+    data.tests = incoming.tests;
     data.settings = incoming.settings;   // 테마·글자 크기도 파일을 따라가요
     note = `덮어썼어요 · 곡 ${data.songs.length}개 / 단어 ${data.words.length}개`;
 
@@ -1024,6 +1138,16 @@ function importData(incoming, mode) {
       addedWords += 1;
     });
 
+    // 테스트 최근 기록도 겹치지 않는 것만 넣고, 최신 순으로 자릅니다
+    const haveTests = new Set(data.tests.map((log) => log.id));
+    incoming.tests.forEach((log) => {
+      if (haveTests.has(log.id)) return;
+      data.tests.push(log);
+      haveTests.add(log.id);
+    });
+    data.tests.sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)));
+    if (data.tests.length > TEST_HISTORY_MAX) data.tests.length = TEST_HISTORY_MAX;
+
     const skipped = incoming.songs.length - addedSongs;
     note = `합쳤어요 · 곡 ${addedSongs}개 추가` + (skipped > 0 ? ` (${skipped}개는 이미 있어요)` : '');
     if (addedWords > 0) note += ` / 단어 ${addedWords}개 추가`;
@@ -1037,11 +1161,14 @@ function importData(incoming, mode) {
 
   // 화면을 전부 새로 그려요 (보던 곡이 사라졌을 수 있어서 목록으로 가요)
   currentSongId = null;
+  testState = null;            // 테스트 중이었으면 그만둬요 (곡이 바뀌었으니까)
   resetEditor();
   applySettings();
   renderSongList();
   refreshWordSongFilter();
   renderWordList();
+  setTestStage('setup');
+  renderTestSetup();
   setDataNote(note);
   showModal(note, { title: 'DONE' });
 }
@@ -1279,6 +1406,15 @@ function renderWordList() {
       ? `${song.title || '제목 없음'} · ${word.lineIndex + 1}번째 줄`
       : '(지운 곡)';
     main.append(from);
+
+    // 셀프 테스트 기록 (한 번이라도 풀어봤으면)
+    const stat = statOf(word);
+    if (stat.ok + stat.ng > 0) {
+      const mark = document.createElement('p');
+      mark.className = 'wordCard__stat' + (isWeak(word) ? ' is-weak' : '');
+      mark.textContent = '테스트 ○ ' + stat.ok + ' / ✕ ' + stat.ng;
+      main.append(mark);
+    }
 
     // 지우기 버튼 (휴지통)
     const del = document.createElement('button');
@@ -1587,7 +1723,686 @@ function setFurigana(on) {
 
 
 /* ==========================================================================
-   15. 이벤트 연결 — 앱 시작
+   15. 셀프 테스트 — 알았어요 / 몰랐어요
+   · 해석만 보고 일본어를 떠올리거나, 일본어만 보고 뜻을 떠올려요
+   · 결과는 그 줄·그 단어에 바로 쌓여요 (line.test / word.test)
+   · 쌓인 기록에서 '몰랐어요'가 많은 것부터 다시 보여줘요
+   ========================================================================== */
+
+/* 지금 보고 있는 테스트 한 판.
+   { items, at, revealed, ok, ng, ngItems, direction, meta }  없으면 쉬는 중 */
+let testState = null;
+
+/* ---- 기록 읽고 쓰기 ---- */
+
+/* 줄이나 단어의 테스트 기록을 꺼내요. 없으면 0으로 봐요 */
+function statOf(obj) {
+  return cleanStat(obj && obj.test);
+}
+
+/* '알았어요/몰랐어요'를 한 번 더해요 (기록이 없으면 이때 만들어요) */
+function bumpStat(obj, ok) {
+  const stat = statOf(obj);
+  obj.test = {
+    ok: stat.ok + (ok ? 1 : 0),
+    ng: stat.ng + (ok ? 0 : 1),
+    lastAt: nowStamp()
+  };
+}
+
+/* 아직 약한 것: 몰랐어요가 있고, 알았어요가 그보다 많지 않은 것 */
+function isWeak(obj) {
+  const stat = statOf(obj);
+  return stat.ng > 0 && stat.ng >= stat.ok;
+}
+
+/* 마지막으로 고른 테스트 조건 (없으면 기본값을 넣어요) */
+function testSettings() {
+  if (!data.settings.test) data.settings.test = emptyTestSettings();
+  return data.settings.test;
+}
+
+/* 조건 한 가지를 바꾸고 바로 저장해요 */
+function saveTestSetting(key, value) {
+  const set = testSettings();
+  const before = set[key];
+  if (before === value) return;
+
+  set[key] = value;
+  if (!saveData()) {
+    set[key] = before;
+    return;
+  }
+  renderTestSetup();
+}
+
+
+/* ---- 문제 만들기 ---- */
+
+/* 조건에 맞는 문제를 모아요.
+   한 문제 = { kind, songId, lineIndex, wordId?, ja, ko, reading }          */
+function buildPool(kind, songId, weakOnly) {
+  const items = [];
+
+  if (kind === 'words') {
+    data.words.forEach((word) => {
+      // 뜻이 없으면 문제를 낼 수 없어요
+      if (!word.word || !word.meaning) return;
+      if (songId !== 'all' && word.songId !== songId) return;
+      if (weakOnly && !isWeak(word)) return;
+
+      items.push({
+        kind: 'word',
+        wordId: word.id,
+        songId: word.songId,
+        lineIndex: Number.isInteger(word.lineIndex) ? word.lineIndex : 0,
+        ja: word.word,
+        ko: word.meaning,
+        reading: word.reading || ''
+      });
+    });
+    return items;
+  }
+
+  data.songs.forEach((song) => {
+    if (songId !== 'all' && song.id !== songId) return;
+
+    (song.lines || []).forEach((line, index) => {
+      // 일본어와 해석이 모두 있는 줄만 문제가 돼요
+      if (!line.ja || !line.ko) return;
+      if (weakOnly && !isWeak(line)) return;
+
+      items.push({
+        kind: 'line',
+        songId: song.id,
+        lineIndex: index,
+        ja: line.ja,
+        ko: line.ko,
+        reading: ''
+      });
+    });
+  });
+
+  return items;
+}
+
+/* 문제의 '원본'(기록을 적어둘 곳)을 찾아요 */
+function targetOf(item) {
+  if (!item) return null;
+  if (item.kind === 'word') {
+    return data.words.find((word) => word.id === item.wordId) || null;
+  }
+  const song = findSong(item.songId);
+  return (song && (song.lines || [])[item.lineIndex]) || null;
+}
+
+/* 순서를 섞어요 (피셔–예이츠) */
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = list[i];
+    list[i] = list[j];
+    list[j] = tmp;
+  }
+  return list;
+}
+
+
+/* ---- 단계 1: 설정 화면 ---- */
+
+/* [설정] / [문제] / [결과] 중 하나만 보여요 */
+function setTestStage(stage) {
+  $('#testSetup').hidden = (stage !== 'setup');
+  $('#testQuiz').hidden = (stage !== 'quiz');
+  $('#testResult').hidden = (stage !== 'result');
+
+  // 결과를 볼 때는 창 이름이 바뀌어요
+  $('#testWinName').textContent = (stage === 'result') ? 'RESULT.TXT' : 'TEST.EXE';
+  if (stage !== 'quiz') $('#testCount').textContent = '';
+}
+
+/* 곡 고르는 칸을 다시 채워요 (문제를 낼 수 있는 곡만 보여줘요) */
+function refreshTestSongFilter() {
+  const select = $('#testSongFilter');
+  const set = testSettings();
+
+  select.innerHTML = '';
+
+  const all = document.createElement('option');
+  all.value = 'all';
+  all.textContent = '전체';
+  select.append(all);
+
+  const addSong = (song) => {
+    const option = document.createElement('option');
+    option.value = song.id;
+    option.textContent = song.title || '제목 없음';
+    select.append(option);
+  };
+
+  if (set.kind === 'words') {
+    // 단어가 저장된 곡만
+    const ids = new Set(data.words.map((word) => word.songId));
+    data.songs.forEach((song) => { if (ids.has(song.id)) addSong(song); });
+  } else {
+    // 일본어와 해석이 짝지어진 줄이 있는 곡만
+    data.songs.forEach((song) => {
+      const has = (song.lines || []).some((line) => line.ja && line.ko);
+      if (has) addSong(song);
+    });
+  }
+
+  // 고르고 있던 곡이 없어졌으면 전체로 되돌려요
+  const stillThere = Array.from(select.options).some((o) => o.value === set.songId);
+  if (!stillThere) set.songId = 'all';
+  select.value = set.songId;
+}
+
+/* 설정 화면 전체를 다시 그려요 */
+function renderTestSetup() {
+  const set = testSettings();
+
+  // 세그먼트 버튼의 켜짐 표시
+  const mark = (selector, attr, value) => {
+    document.querySelectorAll(selector + ' .segBtn').forEach((btn) => {
+      const isThis = (btn.dataset[attr] === String(value));
+      btn.classList.toggle('is-on', isThis);
+      btn.setAttribute('aria-pressed', String(isThis));
+    });
+  };
+  mark('#testKindSeg', 'kind', set.kind);
+  mark('#testDirSeg', 'dir', set.direction);
+  mark('#testCountSeg', 'count', set.count);
+
+  // '몰랐던 것만' 토글
+  const weakBtn = $('#btnTestWeak');
+  weakBtn.classList.toggle('is-on', set.weakOnly === true);
+  weakBtn.setAttribute('aria-pressed', String(set.weakOnly === true));
+
+  refreshTestSongFilter();
+  renderPoolNote();
+  renderWeakGroup();
+  renderTestLog();
+}
+
+/* 지금 조건으로 문제가 몇 개 나오는지 알려줘요 */
+function renderPoolNote() {
+  const set = testSettings();
+  const pool = buildPool(set.kind, set.songId, set.weakOnly);
+  const what = (set.kind === 'words') ? '단어' : '가사 줄';
+
+  $('#btnTestStart').disabled = (pool.length === 0);
+
+  if (pool.length === 0) {
+    $('#testPoolNote').textContent = set.weakOnly
+      ? '아직 몰랐던 ' + what + '이 없어요. 「몰랐던 것만」을 끄고 해보세요.'
+      : (set.kind === 'words'
+          ? '뜻을 적은 단어가 있어야 문제를 낼 수 있어요.'
+          : '일본어와 해석이 모두 있는 줄이 있어야 문제를 낼 수 있어요.');
+    return;
+  }
+
+  const n = (set.count === 0) ? pool.length : Math.min(set.count, pool.length);
+  $('#testPoolNote').textContent = `${what} ${pool.length}개 중 ${n}문제를 내요.`;
+}
+
+/* 몰랐어요가 쌓인 줄·단어를 모아요 (많은 것부터) */
+function collectWeakItems() {
+  const items = [];
+
+  data.songs.forEach((song) => {
+    (song.lines || []).forEach((line, index) => {
+      const stat = statOf(line);
+      if (stat.ng === 0) return;
+      items.push({
+        kind: 'line', songId: song.id, lineIndex: index,
+        ja: line.ja, ko: line.ko, reading: '', stat: stat
+      });
+    });
+  });
+
+  data.words.forEach((word) => {
+    const stat = statOf(word);
+    if (stat.ng === 0) return;
+    items.push({
+      kind: 'word', wordId: word.id, songId: word.songId,
+      lineIndex: Number.isInteger(word.lineIndex) ? word.lineIndex : 0,
+      ja: word.word, ko: word.meaning, reading: word.reading || '', stat: stat
+    });
+  });
+
+  // 몰랐어요에서 알았어요를 뺀 값이 큰 것부터
+  items.sort((a, b) =>
+    (b.stat.ng - b.stat.ok) - (a.stat.ng - a.stat.ok) ||
+    (b.stat.ng - a.stat.ng) ||
+    String(b.stat.lastAt).localeCompare(String(a.stat.lastAt))
+  );
+
+  return items;
+}
+
+/* '다시 볼 것' 묶음 */
+function renderWeakGroup() {
+  const group = $('#testWeakGroup');
+  const items = collectWeakItems();
+
+  if (items.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+  renderWeakList($('#testWeakList'), items.slice(0, WEAK_LIST_MAX));
+}
+
+/* 줄·단어 목록을 그려요 (누르면 그 줄로 가는 버튼) */
+function renderWeakList(ul, items) {
+  ul.innerHTML = '';
+
+  items.forEach((item) => {
+    const li = document.createElement('li');
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'weakItem';
+    btn.dataset.songId = item.songId || '';
+    btn.dataset.lineIndex = String(item.lineIndex || 0);
+
+    const ja = document.createElement('span');
+    ja.className = 'weakItem__ja';
+    ja.lang = 'ja';
+    ja.textContent = item.ja || '';
+
+    const ko = document.createElement('span');
+    ko.className = 'weakItem__ko';
+    ko.textContent = item.ko || '';
+
+    const tag = document.createElement('span');
+    tag.className = 'weakItem__tag';
+    const stat = item.stat || statOf(targetOf(item));
+    tag.textContent = (item.kind === 'word' ? '단어' : '줄') +
+      ' · ✕' + stat.ng + (stat.ok > 0 ? ' · ○' + stat.ok : '');
+
+    btn.append(ja, ko, tag);
+    li.append(btn);
+    ul.append(li);
+  });
+}
+
+/* 최근 기록 (지난 테스트 결과) */
+function renderTestLog() {
+  const group = $('#testLogGroup');
+  const ul = $('#testLogList');
+
+  ul.innerHTML = '';
+
+  if (!Array.isArray(data.tests) || data.tests.length === 0) {
+    group.hidden = true;
+    return;
+  }
+  group.hidden = false;
+
+  data.tests.slice(0, 5).forEach((log) => {
+    const li = document.createElement('li');
+    li.className = 'logItem';
+
+    // 2026-12-03T21:40:00 → 12-03 21:40
+    const when = String(log.finishedAt || '').slice(5, 16).replace('T', ' ');
+    const what = (log.kind === 'words') ? '단어장' : '가사 줄';
+    const where = (log.songId === 'all') ? '전체' : (log.songTitle || '곡 하나');
+
+    li.textContent = `${when} · ${what}(${where}) · ○ ${log.ok} / ✕ ${log.ng}`;
+    ul.append(li);
+  });
+}
+
+/* 테스트 기록을 모두 지워요 (줄·단어에 쌓인 것과 최근 기록 모두) */
+function requestResetTestRecords() {
+  showModal(
+    '쌓인 테스트 기록을 모두 지울까요?\n' +
+    '가사와 단어는 그대로 있고, ○·✕ 숫자만 0이 돼요.',
+    {
+      title: 'CONFIRM',
+      okText: '기록 지우기',
+      cancelText: '그대로 두기',
+      onOk: resetTestRecords
+    }
+  );
+}
+
+function resetTestRecords() {
+  // 저장이 안 될 수도 있어서 되돌릴 복사본을 들고 있어요
+  const backup = JSON.parse(JSON.stringify({ songs: data.songs, words: data.words, tests: data.tests }));
+
+  data.songs.forEach((song) => {
+    (song.lines || []).forEach((line) => { delete line.test; });
+  });
+  data.words.forEach((word) => { delete word.test; });
+  data.tests = [];
+
+  if (!saveData()) {
+    data.songs = backup.songs;
+    data.words = backup.words;
+    data.tests = backup.tests;
+    return;
+  }
+
+  renderTestSetup();
+  renderSongList();
+  renderWordList();
+  setDataNote('');
+}
+
+
+/* ---- 단계 2: 문제 풀기 ---- */
+
+/* 설정 화면에서 '테스트 시작'을 눌렀을 때 */
+function startTestFromSetup() {
+  const set = testSettings();
+  const pool = buildPool(set.kind, set.songId, set.weakOnly);
+
+  startTest(pool, set.direction, {
+    kind: set.kind,
+    songId: set.songId,
+    weakOnly: set.weakOnly,
+    count: set.count
+  });
+}
+
+/* 한 판을 시작해요 */
+function startTest(pool, direction, meta) {
+  if (!pool || pool.length === 0) {
+    showModal('낼 문제가 없어요.\n조건을 바꿔서 다시 해보세요.');
+    return;
+  }
+
+  const info = meta || {};
+  const items = shuffle(pool.slice());
+  const limit = Number(info.count) > 0 ? Number(info.count) : 0;
+  const list = (limit > 0) ? items.slice(0, limit) : items;
+
+  // '섞어서'면 문제마다 방향을 따로 정해요
+  list.forEach((item) => {
+    item.dir = (direction === 'mix')
+      ? (Math.random() < 0.5 ? 'ko2ja' : 'ja2ko')
+      : ((direction === 'ja2ko') ? 'ja2ko' : 'ko2ja');
+  });
+
+  testState = {
+    items: list,
+    at: 0,
+    revealed: false,
+    ok: 0,
+    ng: 0,
+    ngItems: [],
+    direction: direction,
+    meta: info
+  };
+
+  setTestStage('quiz');
+  renderQuiz();
+  showView('test');
+}
+
+/* 지금 문제를 화면에 그려요 */
+function renderQuiz() {
+  if (!testState) return;
+
+  const item = testState.items[testState.at];
+  if (!item) {
+    finishTest();
+    return;
+  }
+
+  const total = testState.items.length;
+  $('#quizProgress').textContent = `문제 ${testState.at + 1} / ${total}`;
+  $('#quizScore').textContent = `○ ${testState.ok} · ✕ ${testState.ng}`;
+  $('#testCount').textContent = `${testState.at + 1}/${total}`;
+
+  // 일본어를 먼저 보여주는 문제인지
+  const jaFirst = (item.dir === 'ja2ko');
+  const koLabel = (item.kind === 'word') ? '뜻' : '해석';
+
+  const qEl = $('#quizQ');
+  qEl.textContent = jaFirst ? item.ja : item.ko;
+  qEl.classList.toggle('ja', jaFirst);
+  qEl.lang = jaFirst ? 'ja' : 'ko';
+  $('#quizQLabel').textContent = jaFirst ? '일본어' : koLabel;
+
+  const aEl = $('#quizA');
+  aEl.textContent = jaFirst ? item.ko : item.ja;
+  aEl.classList.toggle('ja', !jaFirst);
+  aEl.lang = jaFirst ? 'ko' : 'ja';
+  $('#quizALabel').textContent = jaFirst ? koLabel : '일본어';
+
+  // 단어의 히라가나 읽기는 답과 같이 보여줘요 (한글 발음 표기는 쓰지 않아요)
+  const reading = $('#quizReading');
+  reading.lang = 'ja';
+  reading.textContent = item.reading ? '읽기 ' + item.reading : '';
+
+  // 어느 곡 몇 번째 줄에서 나온 문제인지
+  const song = findSong(item.songId);
+  $('#quizFrom').textContent = song
+    ? `「${song.title || '제목 없음'}」 ${item.lineIndex + 1}번째 줄`
+    : '';
+
+  // 답은 다시 가려요
+  testState.revealed = false;
+  $('#quizCard').classList.remove('is-revealed');
+  $('#btnQuizReveal').hidden = false;
+  $('#quizJudge').hidden = true;
+}
+
+/* 답 보기 */
+function revealQuiz() {
+  if (!testState || testState.revealed) return;
+
+  testState.revealed = true;
+  $('#quizCard').classList.add('is-revealed');
+  $('#btnQuizReveal').hidden = true;
+  $('#quizJudge').hidden = false;
+  $('#btnQuizOk').focus();
+}
+
+/* 알았어요 / 몰랐어요를 누르면 그 줄·단어에 바로 적어둬요 */
+function judgeQuiz(ok) {
+  if (!testState || !testState.revealed) return;
+
+  const item = testState.items[testState.at];
+  const target = targetOf(item);
+
+  if (target) {
+    // 저장이 안 되면 숫자를 되돌려요
+    const before = target.test ? JSON.parse(JSON.stringify(target.test)) : null;
+    bumpStat(target, ok);
+
+    if (item.kind === 'line') {
+      const song = findSong(item.songId);
+      if (song) song.updatedAt = nowStamp();
+    }
+
+    if (!saveData()) {
+      if (before) target.test = before;
+      else delete target.test;
+      return;
+    }
+  }
+
+  if (ok) {
+    testState.ok += 1;
+  } else {
+    testState.ng += 1;
+    testState.ngItems.push(item);
+  }
+
+  testState.at += 1;
+
+  if (testState.at >= testState.items.length) {
+    finishTest();
+  } else {
+    renderQuiz();
+  }
+}
+
+/* 그만두기 (지금까지 누른 것은 이미 저장돼 있어요) */
+function requestQuitTest() {
+  if (!testState) {
+    backToTestSetup();
+    return;
+  }
+
+  showModal(
+    '테스트를 그만둘까요?\n지금까지 누른 것은 이미 기록돼 있어요.',
+    {
+      title: 'CONFIRM',
+      okText: '그만두기',
+      cancelText: '이어서 하기',
+      onOk: backToTestSetup
+    }
+  );
+}
+
+function backToTestSetup() {
+  testState = null;
+  setTestStage('setup');
+  renderTestSetup();
+  renderSongList();
+  renderWordList();
+}
+
+
+/* ---- 단계 3: 결과 ---- */
+
+function finishTest() {
+  if (!testState) return;
+
+  const info = testState.meta || {};
+  const song = findSong(info.songId);
+
+  const log = {
+    id: makeId('test'),
+    kind: (info.kind === 'words') ? 'words' : 'lines',
+    songId: info.songId || 'all',
+    songTitle: song ? (song.title || '') : '',
+    direction: testState.direction,
+    weakOnly: info.weakOnly === true,
+    total: testState.items.length,
+    ok: testState.ok,
+    ng: testState.ng,
+    finishedAt: nowStamp()
+  };
+
+  if (!Array.isArray(data.tests)) data.tests = [];
+  data.tests.unshift(log);
+  if (data.tests.length > TEST_HISTORY_MAX) data.tests.length = TEST_HISTORY_MAX;
+  if (!saveData()) data.tests.shift();   // 기록만 못 남겨요. 결과는 그대로 보여줘요
+
+  renderTestResult();
+  setTestStage('result');
+
+  // 곡 카드의 '다시 볼 줄' 수와 단어 카드의 숫자를 갱신해요
+  renderSongList();
+  renderWordList();
+}
+
+function renderTestResult() {
+  if (!testState) return;
+
+  const total = testState.items.length;
+  const percent = total ? Math.round((testState.ok / total) * 100) : 0;
+
+  $('#resultScore').textContent = `알았어요 ${testState.ok} · 몰랐어요 ${testState.ng}`;
+
+  let sub = `${total}문제 중 ${percent}%를 알았어요.`;
+  if (testState.ng === 0) sub += ' 다 외웠네요!';
+  else sub += ' 「몰랐던 것만 다시」로 한 번 더 해보세요.';
+  $('#resultSub').textContent = sub;
+
+  const group = $('#resultNgGroup');
+  if (testState.ngItems.length > 0) {
+    group.hidden = false;
+    renderWeakList($('#resultNgList'), testState.ngItems);
+  } else {
+    group.hidden = true;
+  }
+  $('#btnResultRetryNg').disabled = (testState.ngItems.length === 0);
+}
+
+/* 몰랐던 것만 다시 */
+function retryWrongOnly() {
+  if (!testState) return;
+  const items = testState.ngItems.slice();
+  const direction = testState.direction;
+  const meta = Object.assign({}, testState.meta, { count: 0 });  // 몰랐던 건 전부 내요
+  startTest(items, direction, meta);
+}
+
+/* 같은 조건으로 처음부터 다시 */
+function retrySameTest() {
+  if (!testState) return;
+  const info = Object.assign({}, testState.meta);
+  const direction = testState.direction;
+  startTest(buildPool(info.kind, info.songId, info.weakOnly), direction, info);
+}
+
+
+/* ---- 다른 화면에서 테스트로 들어오는 입구 ---- */
+
+/* 가사 보기·단어장에서 '테스트'를 누르면 그 범위로 설정 화면을 열어요 */
+function openTestFor(kind, songId) {
+  const set = testSettings();
+  set.kind = TEST_KINDS.includes(kind) ? kind : 'lines';
+  set.songId = songId || 'all';
+  saveData();
+
+  testState = null;
+  setTestStage('setup');
+  renderTestSetup();
+  showView('test');
+}
+
+/* 목록에서 줄을 누르면 그 가사 줄로 가요 */
+function jumpToLine(songId, lineIndex) {
+  const song = findSong(songId);
+  if (!song) {
+    showModal('그 곡은 지워졌어요.');
+    return;
+  }
+  openSong(song.id, lineIndex);
+}
+
+/* 테스트 화면에서 쓰는 키보드:
+   스페이스바 = 답 보기 · 1 = 알았어요 · 2 = 몰랐어요                      */
+function handleTestKeys(event) {
+  if (!testState) return;
+  if (!$('#view-test').classList.contains('is-active')) return;
+  if ($('#testQuiz').hidden) return;
+  if (!$('#modalBack').hidden) return;      // 팝업이 열려 있으면 그쪽이 먼저예요
+
+  // 글을 적는 칸에서는 끼어들지 않아요
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+  if (event.key === ' ' || event.key === 'Enter') {
+    if (!testState.revealed) {
+      event.preventDefault();
+      revealQuiz();
+    }
+    return;
+  }
+
+  if (!testState.revealed) return;
+  if (event.key === '1') {
+    event.preventDefault();
+    judgeQuiz(true);
+  } else if (event.key === '2') {
+    event.preventDefault();
+    judgeQuiz(false);
+  }
+}
+
+
+/* ==========================================================================
+   16. 이벤트 연결 — 앱 시작
    ========================================================================== */
 
 function init() {
@@ -1603,6 +2418,11 @@ function init() {
       if (btn.dataset.go === 'words') {
         refreshWordSongFilter();
         renderWordList();
+      }
+      // 테스트 화면: 풀던 문제가 없으면 설정부터 다시 보여줘요
+      if (btn.dataset.go === 'test' && !testState) {
+        setTestStage('setup');
+        renderTestSetup();
       }
       showView(btn.dataset.go);
     });
@@ -1651,6 +2471,8 @@ function init() {
   $('#btnFurigana').addEventListener('click', () => {
     setFurigana(!data.settings.showFurigana);
   });
+  // 이 곡의 가사 줄로 셀프 테스트
+  $('#btnSongTest').addEventListener('click', () => openTestFor('lines', currentSongId));
 
   // ---- 설정 화면: 테마 / 글자 크기 ----
   $('#themeSeg').addEventListener('click', (event) => {
@@ -1691,6 +2513,8 @@ function init() {
     renderWordList();
   });
   $('#btnHideMeaning').addEventListener('click', toggleMeaningHidden);
+  // 지금 고른 범위의 단어로 셀프 테스트
+  $('#btnWordTest').addEventListener('click', () => openTestFor('words', wordFilterSongId));
   $('#wordList').addEventListener('click', (event) => {
     // 휴지통을 눌렀으면 지우기, 카드를 눌렀으면 그 줄로 이동
     const del = event.target.closest('.wordCard__del');
@@ -1712,6 +2536,56 @@ function init() {
   $('#memoBack').addEventListener('click', (event) => {
     if (event.target === $('#memoBack')) closeMemo();
   });
+
+  // ---- 셀프 테스트: 설정 ----
+  $('#testKindSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (!btn) return;
+    // 이미 고른 쪽을 다시 누르면 아무것도 바꾸지 않아요
+    if (testSettings().kind === btn.dataset.kind) return;
+    // 가사 줄 ↔ 단어장을 바꾸면 곡 목록도 달라져서 범위를 전체로 되돌려요
+    testSettings().songId = 'all';
+    saveTestSetting('kind', btn.dataset.kind);
+  });
+  $('#testDirSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) saveTestSetting('direction', btn.dataset.dir);
+  });
+  $('#testCountSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) saveTestSetting('count', Number(btn.dataset.count));
+  });
+  $('#testSongFilter').addEventListener('change', (event) => {
+    saveTestSetting('songId', event.target.value);
+  });
+  $('#btnTestWeak').addEventListener('click', () => {
+    saveTestSetting('weakOnly', !testSettings().weakOnly);
+  });
+  $('#btnTestStart').addEventListener('click', startTestFromSetup);
+  $('#btnTestReset').addEventListener('click', requestResetTestRecords);
+
+  // '다시 볼 것'과 '몰랐던 것' 목록: 누르면 그 가사 줄로 가요
+  const weakJump = (event) => {
+    const btn = event.target.closest('.weakItem');
+    if (!btn) return;
+    jumpToLine(btn.dataset.songId, Number(btn.dataset.lineIndex) || 0);
+  };
+  $('#testWeakList').addEventListener('click', weakJump);
+  $('#resultNgList').addEventListener('click', weakJump);
+
+  // ---- 셀프 테스트: 문제 풀기 ----
+  $('#btnQuizReveal').addEventListener('click', revealQuiz);
+  $('#btnQuizOk').addEventListener('click', () => judgeQuiz(true));
+  $('#btnQuizNg').addEventListener('click', () => judgeQuiz(false));
+  $('#btnQuizQuit').addEventListener('click', requestQuitTest);
+  // 가려진 답을 눌러도 열려요
+  $('#quizCard').addEventListener('click', revealQuiz);
+  document.addEventListener('keydown', handleTestKeys);
+
+  // ---- 셀프 테스트: 결과 ----
+  $('#btnResultRetryNg').addEventListener('click', retryWrongOnly);
+  $('#btnResultAgain').addEventListener('click', retrySameTest);
+  $('#btnResultClose').addEventListener('click', backToTestSetup);
 
   // ---- 내보내기 · 불러오기 ----
   $('#btnExport').addEventListener('click', exportData);
@@ -1746,6 +2620,8 @@ function init() {
   renderSongList();
   refreshWordSongFilter();
   renderWordList();
+  setTestStage('setup');
+  renderTestSetup();
   resetEditor();
   showView('songs');
 }

@@ -91,6 +91,12 @@ let modalOnOk = null;
 /* 고를 것이 셋일 때 가운데 버튼을 눌렀을 때 할 일 */
 let modalOnAlt = null;
 
+/* 곡 목록에서 찾고 있는 글자 (제목·가수·가사에서 찾아요) */
+let songQuery = '';
+
+/* 곡 목록에서 고른 상태 거르개: 'all' / 'studying' / 'done' */
+let songStatusFilter = 'all';
+
 /* 단어장에서 고른 곡 ('all'이면 전체) */
 let wordFilterSongId = 'all';
 
@@ -274,31 +280,95 @@ function handleModalAlt() {
    5. 화면 1 — 곡 목록 그리기
    ========================================================================== */
 
+/* 찾는 글자를 견주기 쉽게 다듬어요 (대소문자·앞뒤 공백 무시) */
+function norm(text) {
+  return String(text || '').trim().toLowerCase();
+}
+
+/* 이 곡이 검색에 걸리는지 봐요.
+   제목·가수에서 먼저 찾고, 없으면 가사와 해석에서도 찾아요.
+   가사에서 걸리면 그 줄을 함께 돌려줘서 카드에 보여줘요.                   */
+function matchSong(song, query) {
+  if (!query) return { hit: true, line: '' };
+
+  const inTitle = norm(song.title).includes(query) || norm(song.artist).includes(query);
+  if (inTitle) return { hit: true, line: '' };
+
+  // 가사·해석에서 찾기 (처음 걸린 줄만 보여줘요)
+  const lines = song.lines || [];
+  for (let i = 0; i < lines.length; i++) {
+    const ja = norm(lines[i].ja);
+    const ko = norm(lines[i].ko);
+    if (ja.includes(query) || ko.includes(query)) {
+      const shown = lines[i].ja && ja.includes(query) ? lines[i].ja : lines[i].ko;
+      return { hit: true, line: (i + 1) + '번째 줄 · ' + shown };
+    }
+  }
+  return { hit: false, line: '' };
+}
+
 function renderSongList() {
   const list = $('#songList');
   const empty = $('#songsEmpty');
   const count = $('#songCount');
+  const tools = $('#songTools');
+  const noHit = $('#songsNoHit');
 
   list.innerHTML = '';
+  noHit.hidden = true;
 
   // 곡이 없으면 마스코트와 안내문을 보여줘요
   if (data.songs.length === 0) {
     empty.hidden = false;
     list.hidden = true;
+    tools.hidden = true;
     count.textContent = '';
     return;
   }
 
   empty.hidden = true;
-  list.hidden = false;
-  count.textContent = data.songs.length + '곡';
+  // 곡이 세 개를 넘으면 찾는 도구를 보여줘요 (몇 곡뿐일 때는 거추장스러워요)
+  tools.hidden = (data.songs.length < 4 && !songQuery && songStatusFilter === 'all');
 
   // 최근에 추가한 곡이 위로 오게 (원본을 건드리지 않도록 복사해서 정렬)
-  const songs = data.songs.slice().sort((a, b) =>
+  const all = data.songs.slice().sort((a, b) =>
     String(b.createdAt).localeCompare(String(a.createdAt))
   );
 
-  songs.forEach((song) => {
+  // 상태로 거르고, 검색으로 거르고, 걸린 가사 줄도 함께 들고 와요
+  const query = norm(songQuery);
+  const songs = [];
+  all.forEach((song) => {
+    const status = (song.status === 'done') ? 'done' : 'studying';
+    if (songStatusFilter !== 'all' && status !== songStatusFilter) return;
+
+    const found = matchSong(song, query);
+    if (!found.hit) return;
+    songs.push({ song: song, hitLine: found.line });
+  });
+
+  // 몇 곡 중 몇 곡인지
+  count.textContent = (songs.length === data.songs.length)
+    ? data.songs.length + '곡'
+    : songs.length + ' / ' + data.songs.length + '곡';
+
+  // 걸러낸 결과가 없을 때
+  if (songs.length === 0) {
+    list.hidden = true;
+    noHit.hidden = false;
+    const where = (songStatusFilter === 'done') ? '다 외움'
+      : (songStatusFilter === 'studying') ? '공부 중' : '';
+    $('#songsNoHitMsg').textContent = songQuery
+      ? `「${songQuery.trim()}」로 찾은 곡이 없어요.` + (where ? ` (${where}에서만 찾았어요)` : '')
+      : `${where} 곡이 아직 없어요.`;
+    $('#btnSongSearchClear').hidden = !songQuery;
+    return;
+  }
+
+  list.hidden = false;
+
+  songs.forEach((entry) => {
+    const song = entry.song;
     const li = document.createElement('li');
 
     // 카드를 button으로 만들면 키보드로도 누를 수 있어요
@@ -340,10 +410,42 @@ function renderSongList() {
     badge.textContent = (song.status === 'done') ? '다 외움' : '공부 중';
 
     text.append(title, artist);
+
+    // 가사에서 걸린 곡이면 그 줄을 함께 보여줘요 (제목만 봐서는 모르니까요)
+    if (entry.hitLine) {
+      const hit = document.createElement('p');
+      hit.className = 'songCard__hit';
+      hit.textContent = entry.hitLine;
+      text.append(hit);
+    }
+
     card.append(icon, text, badge);
     li.append(card);
     list.append(li);
   });
+}
+
+
+/* 상태 거르개를 바꿔요 ('all' / 'studying' / 'done') */
+function setSongStatusFilter(value) {
+  const want = ['all', 'studying', 'done'].includes(value) ? value : 'all';
+  songStatusFilter = want;
+
+  document.querySelectorAll('#statusSeg .segBtn').forEach((btn) => {
+    const isThis = (btn.dataset.status === want);
+    btn.classList.toggle('is-on', isThis);
+    btn.setAttribute('aria-pressed', String(isThis));
+  });
+
+  renderSongList();
+}
+
+/* 검색을 지워요 */
+function clearSongSearch() {
+  songQuery = '';
+  $('#songSearch').value = '';
+  renderSongList();
+  $('#songSearch').focus();
 }
 
 
@@ -2672,6 +2774,17 @@ function init() {
     });
   });
 
+  // ---- 곡 목록: 검색과 상태 거르기 (곡이 쌓였을 때 찾는 도구) ----
+  $('#songSearch').addEventListener('input', (event) => {
+    songQuery = event.target.value;
+    renderSongList();
+  });
+  $('#statusSeg').addEventListener('click', (event) => {
+    const btn = event.target.closest('.segBtn');
+    if (btn) setSongStatusFilter(btn.dataset.status);
+  });
+  $('#btnSongSearchClear').addEventListener('click', clearSongSearch);
+
   // 곡 카드 클릭: 카드는 그릴 때마다 새로 만들어지니,
   // 목록 전체에 한 번만 걸어두고 어느 카드가 눌렸는지 찾아요(이벤트 위임)
   $('#songList').addEventListener('click', (event) => {
@@ -2866,7 +2979,7 @@ function init() {
 
   // 첫 화면 그리기 (저장된 테마·글자 크기를 먼저 입혀요)
   applySettings();
-  renderSongList();
+  setSongStatusFilter('all');     // 거르개 버튼 표시를 맞추고 목록을 그려요
   refreshWordSongFilter();
   renderWordList();
   setTestStage('setup');

@@ -1362,3 +1362,60 @@ html[data-theme="dark"] .ytBox__play { box-shadow: 3px 3px 0 var(--shadowc); }
 html[data-theme="dark"] .ytBox__icon { background: var(--lemon); box-shadow: 2px 2px 0 var(--shadowc); }
 html[data-theme="dark"] .ytBox__play:hover .ytBox__icon { background: var(--pink); }
 html[data-theme="dark"] .ytBox__frame:not(:empty) { box-shadow: 3px 3px 0 var(--shadowc); }
+
+/* ==========================================================================
+   곡 목록 — 검색 · 상태 거르기 (곡이 쌓였을 때 찾는 도구)
+   ========================================================================== */
+
+.songBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+}
+/* 검색칸은 남는 자리를 다 쓰게 */
+.songBar .field--inline { flex: 1 1 180px; }
+
+/* 브라우저가 넣는 검색 지우기 ✕ 모양을 살려둬요 */
+.songBar input[type="search"] { -webkit-appearance: none; appearance: none; }
+
+/* 가사에서 걸린 줄 (제목만 봐서는 어느 곡인지 모를 때) */
+.songCard__hit {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  font-family: var(--font-ja);
+  font-size: .8rem;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--lemon);
+  border-left: 3px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  /* 길면 한 줄로 끊어요 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 찾은 곡이 없을 때 */
+.noHit {
+  text-align: center;
+  padding: 22px 14px;
+  background: var(--field, #FFFDF8);
+  border: 2px dashed var(--rule, rgba(184, 80, 110, .45));
+  border-radius: 8px;
+}
+.noHit__msg {
+  margin: 0 0 14px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  line-height: 1.8;
+  color: var(--line);
+}
+
+/* ---------- 다크 모드 ---------- */
+html[data-theme="dark"] .songBar { border-bottom-color: var(--rule); }
+html[data-theme="dark"] .songCard__hit { background: #3A3626; }
+html[data-theme="dark"] .noHit { background: var(--field); border-color: var(--rule); }

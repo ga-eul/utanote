@@ -86,8 +86,29 @@
         </header>
 
         <div class="window__body">
+
+          <!-- 곡이 쌓였을 때 찾는 도구: 검색 + 상태 거르기 -->
+          <div class="songBar" id="songTools" hidden>
+            <label class="field field--inline">
+              <span class="field__label">검색</span>
+              <input class="input" id="songSearch" type="search"
+                placeholder="제목 · 가수 · 가사 아무거나" autocomplete="off" />
+            </label>
+            <div class="segment" id="statusSeg">
+              <button class="segBtn is-on" data-status="all" type="button">전체</button>
+              <button class="segBtn" data-status="studying" type="button">공부 중</button>
+              <button class="segBtn" data-status="done" type="button">다 외움</button>
+            </div>
+          </div>
+
           <!-- 곡이 하나라도 있으면 여기에 카드가 들어가요 -->
           <ul class="songList" id="songList"></ul>
+
+          <!-- 검색·거르기 결과가 없을 때 -->
+          <div class="noHit" id="songsNoHit" hidden>
+            <p class="noHit__msg" id="songsNoHitMsg"></p>
+            <button class="btn" id="btnSongSearchClear" type="button">검색 지우기</button>
+          </div>
 
           <!-- 곡이 없을 때 보여주는 빈 화면 -->
           <div class="empty" id="songsEmpty" hidden>

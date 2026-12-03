@@ -231,6 +231,10 @@ function showView(name) {
     clearYtFrame();
   }
 
+  /* 넓은 화면(1100px 이상)에서 가사를 볼 때는 왼쪽에 곡 목록을 함께 둬요.
+     실제로 두 단으로 놓는 일은 CSS가 해요 (여기선 상태만 알려줘요)        */
+  document.documentElement.dataset.pane = (name === 'lyrics') ? 'split' : 'single';
+
   // 메뉴에서 지금 화면을 강조해요 (가사 보기는 곡 목록 쪽을 켜둬요)
   const navTarget = (name === 'lyrics') ? 'songs' : name;
   document.querySelectorAll('.navItem').forEach((item) => {
@@ -387,8 +391,10 @@ function renderSongList() {
     // 카드를 button으로 만들면 키보드로도 누를 수 있어요
     const card = document.createElement('button');
     card.type = 'button';
-    card.className = 'songCard';
+    card.className = 'songCard' + (song.id === currentSongId ? ' is-open' : '');
     card.dataset.songId = song.id;
+    // 두 단일 때 지금 보고 있는 곡을 알려줘요
+    if (song.id === currentSongId) card.setAttribute('aria-current', 'true');
 
     // 폴더 아이콘 (@2x 파일을 절반 크기로)
     const icon = document.createElement('img');
@@ -552,6 +558,9 @@ function openSong(songId, focusIndex) {
   revealedAll = false;
   updateRevealButton();
   updateStatusButton(song);
+
+  // 왼쪽 목록에서 지금 곡에 표시를 옮겨요 (넓은 화면에서 같이 보여서요)
+  renderSongList();
 
   showView('lyrics');
 

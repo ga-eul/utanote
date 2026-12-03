@@ -1481,3 +1481,73 @@ html[data-theme="dark"] .backupStat.is-warn {
   background: #3A1F2A;
   border-color: #FF93AC;
 }
+
+/* ==========================================================================
+   넓은 PC 화면 (1100px 이상) — 왼쪽 곡 목록 + 오른쪽 가사 두 단
+   PRD 화면 구성: "PC: 왼쪽에 목록을 두고, 곡을 누르면 오른쪽에 가사가 열려요"
+   가사를 볼 때(html[data-pane="split"])만 두 단이 되고,
+   곡 목록·곡 추가·단어장·테스트·설정은 지금처럼 한 단이에요.
+   ========================================================================== */
+
+/* 지금 보고 있는 곡 카드 (좁은 화면에서도 표시해요) */
+.songCard.is-open {
+  background: var(--mint);
+  box-shadow: 1px 1px 0 var(--shadowc, rgba(184, 80, 110, .22));
+}
+.songCard.is-open:hover { background: var(--mint); }
+
+@media (min-width: 1100px) {
+  html[data-pane="split"] .main {
+    display: grid;
+    grid-template-columns: minmax(260px, 330px) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+
+  /* 두 단일 때는 곡 목록과 가사를 함께 보여줘요 */
+  html[data-pane="split"] #view-songs,
+  html[data-pane="split"] #view-lyrics { display: block; }
+
+  /* 아주 넓은 화면의 폭 제한은 두 단에서는 풀어요 */
+  html[data-pane="split"] .main > .view > .window { max-width: none; }
+
+  /* 왼쪽 목록은 화면에 붙어 있고, 길어지면 안에서만 굴러가요 */
+  html[data-pane="split"] #view-songs {
+    position: sticky;
+    top: 24px;
+    max-height: calc(100vh - 48px);
+    display: flex;
+  }
+  html[data-pane="split"] #view-songs > .window {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    width: 100%;
+  }
+  html[data-pane="split"] #view-songs .window__body {
+    overflow-y: auto;
+    padding: 16px;
+  }
+
+  /* 좁은 칸이라 카드는 한 줄로, 조금 작게 */
+  html[data-pane="split"] #view-songs .songList { grid-template-columns: 1fr; gap: 8px; }
+  html[data-pane="split"] #view-songs .songCard { padding: 10px 12px; }
+  html[data-pane="split"] #view-songs .songCard__title { font-size: .98rem; }
+  html[data-pane="split"] #view-songs .songCard__artist { font-size: .78rem; }
+  html[data-pane="split"] #view-songs .songCard .px { width: 24px; height: 24px; }
+
+  /* 검색·거르기는 세로로 쌓아요 */
+  html[data-pane="split"] #view-songs .songBar { flex-direction: column; align-items: stretch; }
+  html[data-pane="split"] #view-songs .segment { align-self: flex-start; }
+
+  /* 좁은 칸에서는 빈 화면 그림과 백업 띠를 작게 */
+  html[data-pane="split"] #view-songs .empty .px { width: 84px; height: 84px; }
+  html[data-pane="split"] #view-songs .banner { flex-direction: column; align-items: stretch; }
+
+  /* 오른쪽 가사 칸: 목록이 왼쪽에 있으니 '← 곡 목록' 버튼은 필요 없어요 */
+  html[data-pane="split"] #view-lyrics .btn--back { display: none; }
+}
+
+/* 다크 모드에서도 지금 보고 있는 곡은 민트로 (앞의 다크 규칙보다 뒤에 둬요) */
+html[data-theme="dark"] .songCard.is-open,
+html[data-theme="dark"] .songCard.is-open:hover { background: var(--mint); }

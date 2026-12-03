@@ -215,6 +215,11 @@
           <!-- 전체/곡별 고르기 + 뜻 가리기 -->
           <div class="wordBar" id="wordTools">
             <label class="field field--inline">
+              <span class="field__label">검색</span>
+              <input class="input" id="wordSearch" type="search"
+                placeholder="단어 · 읽기 · 뜻" autocomplete="off" />
+            </label>
+            <label class="field field--inline">
               <span class="field__label">곡</span>
               <select class="input input--select" id="wordSongFilter">
                 <option value="all">전체</option>
@@ -226,6 +231,12 @@
           </div>
 
           <ul class="wordList" id="wordList"></ul>
+
+          <!-- 검색·거르기 결과가 없을 때 -->
+          <div class="noHit" id="wordsNoHit" hidden>
+            <p class="noHit__msg" id="wordsNoHitMsg"></p>
+            <button class="btn" id="btnWordSearchClear" type="button">검색 지우기</button>
+          </div>
 
           <!-- 저장한 단어가 없을 때 -->
           <div class="empty" id="wordsEmpty" hidden>

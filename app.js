@@ -100,6 +100,9 @@ let songStatusFilter = 'all';
 /* 단어장에서 고른 곡 ('all'이면 전체) */
 let wordFilterSongId = 'all';
 
+/* 단어장에서 찾고 있는 글자 (단어·읽기·뜻에서 찾아요) */
+let wordQuery = '';
+
 /* 단어장 '뜻 가리기' 모드가 켜져 있는지 */
 let meaningHidden = false;
 
@@ -1469,34 +1472,62 @@ function refreshWordSongFilter() {
   wordFilterSongId = select.value;
 }
 
+/* 이 단어가 검색에 걸리는지 봐요 (단어·읽기·뜻에서 찾아요) */
+function matchWord(word, query) {
+  if (!query) return true;
+  return norm(word.word).includes(query) ||
+         norm(word.reading).includes(query) ||
+         norm(word.meaning).includes(query);
+}
+
 function renderWordList() {
   const list = $('#wordList');
   const empty = $('#wordsEmpty');
   const tools = $('#wordTools');
   const count = $('#wordCount');
+  const noHit = $('#wordsNoHit');
 
   list.innerHTML = '';
+  noHit.hidden = true;
 
   // 단어가 하나도 없으면 안내 화면만 보여줘요
   if (data.words.length === 0) {
     empty.hidden = false;
     list.hidden = true;
     tools.hidden = true;
+    noHit.hidden = true;
     count.textContent = '';
     return;
   }
 
   empty.hidden = true;
-  list.hidden = false;
   tools.hidden = false;
 
-  const shown = (wordFilterSongId === 'all')
-    ? data.words.slice()
-    : data.words.filter((word) => word.songId === wordFilterSongId);
+  const query = norm(wordQuery);
+  const shown = data.words.filter((word) => {
+    if (wordFilterSongId !== 'all' && word.songId !== wordFilterSongId) return false;
+    return matchWord(word, query);
+  });
 
-  count.textContent = (wordFilterSongId === 'all')
+  count.textContent = (shown.length === data.words.length)
     ? data.words.length + '개'
     : shown.length + ' / ' + data.words.length + '개';
+
+  // 거르고 나니 남은 단어가 없을 때
+  if (shown.length === 0) {
+    list.hidden = true;
+    noHit.hidden = false;
+
+    const song = findSong(wordFilterSongId);
+    const where = song ? `「${song.title || '제목 없음'}」에서 ` : '';
+    $('#wordsNoHitMsg').textContent = wordQuery
+      ? `${where}「${wordQuery.trim()}」로 찾은 단어가 없어요.`
+      : `${where}저장한 단어가 없어요.`;
+    $('#btnWordSearchClear').hidden = !wordQuery;
+    return;
+  }
+
+  list.hidden = false;
 
   // 뜻 가리기 모드
   list.classList.toggle('is-hiding', meaningHidden);
@@ -1573,6 +1604,14 @@ function renderWordList() {
     li.append(card);
     list.append(li);
   });
+}
+
+/* 단어장 검색을 지워요 */
+function clearWordSearch() {
+  wordQuery = '';
+  $('#wordSearch').value = '';
+  renderWordList();
+  $('#wordSearch').focus();
 }
 
 /* 뜻 가리기 켜기/끄기 */
@@ -2869,6 +2908,11 @@ function init() {
     wordFilterSongId = event.target.value;
     renderWordList();
   });
+  $('#wordSearch').addEventListener('input', (event) => {
+    wordQuery = event.target.value;
+    renderWordList();
+  });
+  $('#btnWordSearchClear').addEventListener('click', clearWordSearch);
   $('#btnHideMeaning').addEventListener('click', toggleMeaningHidden);
   // 지금 고른 범위의 단어로 셀프 테스트
   $('#btnWordTest').addEventListener('click', () => openTestFor('words', wordFilterSongId));
